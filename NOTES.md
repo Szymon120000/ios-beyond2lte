@@ -50,11 +50,19 @@ not continued; only verified hardware facts from them are carried over.
       736-byte `boot_args`; `make loader` passes.
       `tools/beyond2lte/build_loader.sh` builds `XnuLoader.efi` against an
       existing Mu-Silicium workspace.
-- [x] `XnuLoader.efi` built locally against `~/Mu-Silicium` with
-      `tools/beyond2lte/build_loader.sh`: 19,968 B PE32+ EFI application,
+- [x] **Root cause fixed:** `b2l_parse_macho()` aligned `virtual_base` to
+      2MB, but `start.s` builds the bootstrap KVA mapping from 32MB L2
+      blocks. The Mach-O header was 16MB into its virtual block and only
+      0x4000 into the physical block, so the post-MMU KVA mapping pointed
+      16MB above the copied kernel. Align to `B2L_BOOTSTRAP_L2_SIZE`
+      (32MB), matching the ios-sweet `mkpayload.py`, and update the loader
+      self-test. Commit `617598d`; `make check` is green.
+- [x] `XnuLoader.efi` rebuilt locally against `~/Mu-Silicium` with
+      `tools/beyond2lte/build_loader.sh`: 20,480 B PE32+ EFI application,
       ARM64 (`machine 0xaa64`), SHA-256
-      `9b84435727792c8565c91f71b61f3695cbdf3c8e5753ce4646f170ea8b56191b`.
-      It has not been run.
+      `6b44e31a6778ab000f62b09e2190d4fbb45a75719bed60bc069835f7d2cff177`.
+      The disassembly contains `and x11, x11, #0xfffffffffe000000`, i.e. the
+      32MB mask is in the shipped binary. It has not been run.
 - [ ] The EFI build is not in CI; no EDK2 workspace is vendored. The package
       is staged as `Beyond2lteXnuPkg` so it never replaces another board's
       loader.
@@ -62,13 +70,13 @@ not continued; only verified hardware facts from them are carried over.
       `tools/beyond2lte/build_firmware.sh` replaces
       `beyond2ltePkg/B2LXnuEmbedded/XnuLoader.efi`, rebuilds the 4 MiB FD and
       verifies that the embedded PE32 section is byte-identical to the loader.
-      FD SHA-256 `12ca96fb9f6b20ed3297282a4550dab34d83150afac974dd6123fda0c04be27e`.
-- [x] Full BOOT v0 image assembled from BootShim + FD + reference DTB (kernel
-      area) and the `B2LXNU03` payload (XNU + generated ADT) with
-      `tools/beyond2lte/build_boot_image.sh` and a synthetic self-test in
-      `make check`:
-      - image 21,274,624 B, SHA-256
-        `a237ea34b8ff3380d287cfcdf9570e2819c6ccbaccade39b46bb4373fd64260a`
+      FD SHA-256 `5429c1b7f81be172fb0537a4899273a125a008859e383bc82e4b530cb31c1133`.
+- [x] Clean BOOT v0 image with the fixed loader assembled from BootShim + FD
+      + reference DTB (kernel area) and the `B2LXNU03` payload (XNU +
+      generated ADT) with `tools/beyond2lte/build_boot_image.sh` and the
+      synthetic self-test in `make check`:
+      - image `out/beyond2lte-boot-fix.img`, 21,274,624 B, SHA-256
+        `d33bde3c3d26529aa90c61cbe2c37c82332ab46ecbf19fceaaff1afa24713b8e`
       - payload 16,701,192 B, SHA-256
         `4041721e4cd9dd9aedf1c0601f0dce04d78cb2fcf5e3659b9bdbceba2ab055a5`
       - generated ADT 9,992 B, SHA-256
@@ -76,9 +84,33 @@ not continued; only verified hardware facts from them are carried over.
       - kernel area 4,570,494 B: BootShim 112 B + FD 4,194,304 B + DTB
         376,078 B; DTB SHA-256
         `f64aa61f7cac4366db56011cedee6ade1211f2d14f31d349f0e782870534d5df`
-      - reproducible with fixed ADT/payload seeds; the seed-pinned hashes are
-        for this tree, not a claim that the image boots.
-- [ ] No boot of this tree on the phone. Nothing here is device-verified.
+      - embedded kernel 16,687,360 B, SHA-256
+        `4a70545ac68653ba5e649d85796ccb1903302ee92aed28bc2a9ef560025d9aad`
+      - the payload is identical to the first image; only the loader/FD changed
+- [ ] The fixed image has not been flashed. The next device run is the first
+      test of the 32MB alignment fix.
+
+## Device runs
+
+The phone is a `beyond2lte` SM-G975F with TWRP and root adb. The stock BOOT
+partition was backed up before the first flash; the backup is
+`out/device/boot-stock-G975FXXUHHXJ1.img` (57,671,680 B, SHA-256
+`375d1c68faa9ea6e5b248b40169744332ce0063c17afebb77335f26cc8c9c596`). Every
+test image was written with `dd` to `/dev/block/sda14`, synced, and read back
+with the same SHA-256.
+
+| Image | Kernel diagnostic | Observation |
+| --- | --- | --- |
+| diag2 | OSLAR NOP; white stage-0 band moved to y=1500 | white line visible: CPU enters XNU and runs `_start_first_cpu` |
+| diag4/5/6 | entry and V=P markers; K0/K1 in the code cave | reached K0 at `0x74822c0`, not K1 at `0x74822e4` |
+| diag9 | additional bars | no new bars |
+| diag10 | additional bars | big white plus a thin white line about 25% of the way to magenta |
+| diag11 | additional bars | no white line |
+
+The pre-MMU markers are inconsistent, but diag2 and diag10 prove the CPU
+enters XNU and executes the early `start.s` code. The 32MB alignment bug is
+the first source-confirmed explanation for the failure after the MMU is
+enabled. It is not yet device-verified.
 
 ## Local checks that passed
 
@@ -95,10 +127,15 @@ make check    # all of the above
 
 ## Next actions (in order)
 
-1. First device run: flash `out/beyond2lte-boot.img` to the BOOT partition,
-   then record UEFI markers, early framebuffer, first timer tick and the exact
-   recovered console in this file.
-2. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
+1. With the phone in TWRP and the user present, flash
+   `out/beyond2lte-boot-fix.img` to the BOOT partition and record the exact
+   markers. The expected new signal is `SWEET EARLY 08..14` text at the top
+   of the panel; the loader marks and the handoff magenta band should still
+   appear.
+2. If the text appears, continue with the first post-MMU milestone and the
+   normal early console. If it does not, add a post-MMU marker at `arm_init`
+   entry (source patch + CI kernel) before changing anything else.
+3. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
    (Exynos UFS), HFS+ root and launchd.
 
 ## Hardware facts carried over
@@ -127,5 +164,7 @@ beyond2lte ports.
 2. Does the Exynos 9820 accept 16K translation granules in practice? The
    first boot keeps 16K because ios-sweet's bootstrap maths is proven there.
 3. Which secure-world/EL2 carve-outs must stay out of the ADT memory arena?
-4. Can the loader hand the ADT at a kernel-virtual address that the 8796
-   TTBR1 mapping already covers?
+4. ~~Can the loader hand the ADT at a kernel-virtual address that the 8796
+   TTBR1 mapping already covers?~~ Resolved by the 32MB-aligned base: the
+   ADT is at `virtBase + (virtual_end - virtual_base)` and the KVA mapping
+   covers the whole 4GB from the aligned block.
