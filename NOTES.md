@@ -82,13 +82,24 @@ not continued; only verified hardware facts from them are carried over.
       node `sweet-fbcon` so `serial_init()` registers the real console.
       `make check` is green; ADT 9,984 B, SHA-256
       `1a2ebf273dfb31d12f0026bbfbddd2ac5bc6c17b75be2b0a357b271e48d1bf43`.
+- [x] **Fourth root cause fixed (diag14 panic):** with the ADT fixed,
+      `diag14` printed marks 1-7 (`arm_init` through `entering arm_vm_init`)
+      and panicked in `arm_vm_init.c:1494` with
+      `Assertion failed: (org_va & ARM_PGMASK) == 0`.
+      `arm_vm_physmap_slide()` requires `topOfKernelData` to be aligned to
+      XNU's 16K kernel page; the loader rounded it to 4K
+      (`0x9024db000`, low bits `0x3000`). The loader now rounds both the
+      Mach-O end and `topOfKernelData` to 16K (`0x9024dc000`). `make check`
+      is green; loader `47b8ba3f...`, FD `0de5e3ab...`.
 - [x] `XnuLoader.efi` rebuilt locally against `~/Mu-Silicium` with
       `tools/beyond2lte/build_loader.sh`: 19,968 B PE32+ EFI application,
-      ARM64 (`machine 0xaa64`), SHA-256
-      `206ffcba161ef058bfa81545eb80b60ec6fc225098823dde3e2ee2fe303baf4a`.
+      ARM64 (`machine 0xaa64`). The current build (16K alignment fix) has
+      SHA-256
+      `47b8ba3f1a1e5c15f1687aa5be2d42a92285ab4930eb02a0fea01f736b0fc578`.
       The disassembly contains `and x11, x11, #0xfffffffffe000000` (the 32MB
       mask) and passes `ArgsPhysical` as the boot_args destination. It has
-      not been run on the device yet.
+      not been run on the device yet; the previous build (`206ffcba...`)
+      ran as diag13/diag14 and reached `arm_vm_init`.
 - [ ] The EFI build is not in CI; no EDK2 workspace is vendored. The package
       is staged as `Beyond2lteXnuPkg` so it never replaces another board's
       loader.
@@ -96,8 +107,9 @@ not continued; only verified hardware facts from them are carried over.
       `tools/beyond2lte/build_firmware.sh` replaces
       `beyond2ltePkg/B2LXnuEmbedded/XnuLoader.efi`, rebuilds the 4 MiB FD and
       verifies that the embedded PE32 section is byte-identical to the loader.
-      FD SHA-256 `87ba2f914da5ea922433573e4bafe2c1f3dccf603cdd98b1835e51c82aaa2c63`
-      (previous FD was `5429c1b7...`).
+      FD SHA-256
+      `0de5e3abc201d52e2a4cb896b09137d41cb802b3e9eea6e950a652084aeef0c0`
+      (previous FD `87ba2f91...`).
 - [x] Clean BOOT v0 image with the fixed loader assembled from BootShim + FD
       + reference DTB (kernel area) and the `B2LXNU03` payload (XNU +
       generated ADT) with `tools/beyond2lte/build_boot_image.sh` and the
@@ -124,9 +136,11 @@ not continued; only verified hardware facts from them are carried over.
       back byte-identically. It reached `arm_init` and printed
       `SWEET EARLY PANIC: _enable_timebase_event_stream: invalid bit index`,
       which is after `PE_init_platform` and before `ml_parse_cpu_topology`.
-      That is the ADT SoC-base bug above, not the loader. `diag14` is the
-      same kernel ladder with the fixed ADT and is waiting for explicit
-      permission to flash.
+      That is the ADT SoC-base bug above, not the loader. `diag14` fixed the
+      ADT and printed marks 1-7, then panicked in `arm_vm_init.c:1494` with
+      `Assertion failed: (org_va & ARM_PGMASK) == 0`. That is the loader's
+      4K-rounded `topOfKernelData`, not the kernel. `diag15` fixes it and is
+      waiting for explicit permission to flash.
 
 ## Device runs
 
@@ -147,6 +161,7 @@ with the same SHA-256.
 | fix | 32MB-aligned `virtual_base`; clean kernel | magenta handoff line at y=250 only; no white text at top-left |
 | diag12 | entry + `common_start` + post-SCTLR ladder | white entry band at y=1500 only; no orange at y=1600 -> died in the bootstrap mapping |
 | diag13 | corrected loader; same ladder | reached `arm_init`; then `SWEET EARLY PANIC: _enable_timebase_event_stream: invalid bit index` |
+| diag14 | fixed ADT; same kernel/loader | marks 1-7 printed; then `SWEET EARLY PANIC: arm_vm_init.c:1494 Assertion failed: (org_va & ARM_PGMASK) == 0` |
 
 The clean kernel's only pre-MMU marker is the stage-0 band at y=3008
 (bottom of the panel, partly obscured), and its first post-MMU marker is
@@ -168,6 +183,14 @@ is the ADT SoC-base bug: with `/arm-io/ranges` parent 0,
 `pe_identify_machine()` returns before it reads the 26 MHz
 `timebase-frequency`, so `wfe_timeout_configure()` underflows the event
 index. `diag14` fixes the ADT; it does not change the kernel.
+
+`diag14` then printed marks 1-7, so the timebase and CPU-topology path are
+fixed. Its panic is `arm_vm_physmap_slide()` asserting
+`(orig_va & ARM_PGMASK) == 0`: `topOfKernelData` was rounded to 4 KiB
+(`0x9024db000`) while XNU 8796 uses 16 KiB pages, so the remainder-of-RAM
+slide started at an unaligned virtual address. The loader now rounds both
+the Mach-O end and `topOfKernelData` to 16 KiB (`0x9024dc000`); `diag15`
+carries that loader with the same kernel and ADT.
 
 ## QEMU smoke test of the CI kernel
 
@@ -212,24 +235,26 @@ make check    # all of the above
 
 ## Next actions (in order)
 
-1. **Waiting for user permission to flash `diag14`.** Do not flash without an
-   explicit go. `out/beyond2lte-diag14.img`, 21,274,624 B, SHA-256
-   `26319e80d0bbae776e8e56701b8db9006c3f6a160cdc247e90495eb945bbf7db`;
+1. **Waiting for user permission to flash `diag15`.** Do not flash without an
+   explicit go. `out/beyond2lte-diag15.img`, 21,274,624 B, SHA-256
+   `a2d8cf3843cdbc960650d512691da9c13f1ece20eaeb2371db425a208ee98d8a`;
    payload 16,701,184 B, SHA-256
    `4f818e213319204b0be65c5be17419ccab5ca16c9a5b26bb531c96963eaa1b65`;
    ADT 9,984 B, SHA-256
    `1a2ebf273dfb31d12f0026bbfbddd2ac5bc6c17b75be2b0a357b271e48d1bf43`;
-   FD SHA-256
-   `87ba2f914da5ea922433573e4bafe2c1f3dccf603cdd98b1835e51c82aaa2c63`;
+   loader 19,968 B, SHA-256
+   `47b8ba3f1a1e5c15f1687aa5be2d42a92285ab4930eb02a0fea01f736b0fc578`;
+   FD 4,194,304 B, SHA-256
+   `0de5e3abc201d52e2a4cb896b09137d41cb802b3e9eea6e950a652084aeef0c0`;
    embedded kernel SHA-256
    `3ca92a39561e4198ef568c13e46c2a2f3186120479759feae01b5d56d128f17f`.
-   It is the diag12 kernel ladder with the corrected loader and the fixed
-   ADT (`soc_base=0x10000000`, GIC regs relative, `sweet-fbcon`).
-2. Expected with the fix: white y=1500, orange y=1600, purple y=1700, then
-   top-left marks 1..7, then 16/19/20 and the `BEYOND2LTE GIC: GICv2 timer
-   PPI 27, counter 26000000 Hz` line; `kprintf initialized` and the
-   framebuffer console follow. If a mark is missing, the ladder localizes
-   the new failure; do not add more markers.
+   It is the diag12 kernel ladder with the fixed ADT and with the loader's
+   Mach-O end and `topOfKernelData` rounded to 16 KiB.
+2. Expected: marks 1..7 with no panic at `arm_vm_init.c:1494`, then 15
+   (`arm_vm_init returned`), 16/19 (`serial_init`), 20 (`kprintf startup
+   complete`), the `BEYOND2LTE GIC: GICv2 timer PPI 27, counter 26000000 Hz`
+   line and the framebuffer console. If a mark is missing, the ladder
+   localizes it; do not add more markers.
 3. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
    (Exynos UFS), HFS+ root and launchd.
 

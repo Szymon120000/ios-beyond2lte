@@ -181,7 +181,7 @@ main(void)
 	CHECK(args.virtBase == parsed.virtual_base);
 	CHECK(args.physBase == 0x900000000ULL);
 	CHECK(args.memSize == 0x20000000ULL);
-	CHECK(args.topOfKernelData == ARGS_PHYS + 4096);
+	CHECK(args.topOfKernelData == ARGS_PHYS + 0x4000);
 	CHECK(args.deviceTreeP == parsed.virtual_base + (DT_PHYS - 0x900000000ULL));
 	CHECK(args.deviceTreeLength == 8);
 	CHECK(args.Video.v_baseAddr == 0xca000000ULL);

@@ -179,7 +179,8 @@ b2l_parse_macho(const void *data, size_t length, struct b2l_macho *out)
 			executable_entry = 1;
 		}
 	}
-	if (!executable_entry || highest > U64_MAX_VALUE - 4095 ||
+	if (!executable_entry ||
+	    highest > U64_MAX_VALUE - (B2L_KERNEL_PAGE_SIZE - 1) ||
 	    lowest < 0xffff000000000000ULL) {
 		return -14;
 	}
@@ -194,7 +195,8 @@ b2l_parse_macho(const void *data, size_t length, struct b2l_macho *out)
 	 * real kernel.
 	 */
 	out->virtual_base = lowest & ~(B2L_BOOTSTRAP_L2_SIZE - 1);
-	out->virtual_end = (highest + 4095) & ~4095ULL;
+	out->virtual_end =
+	    (highest + (B2L_KERNEL_PAGE_SIZE - 1)) & ~(B2L_KERNEL_PAGE_SIZE - 1);
 	out->entry = entry;
 	out->segment_count = n;
 	return 0;
@@ -269,8 +271,12 @@ b2l_fill_boot_args(const struct b2l_macho *macho,
 	    (dt_phys & 3) || dt_length < 8) {
 		return -3;
 	}
+	/* XNU maps [end_kern, topOfKernelData) as one physmap slide and
+	 * asserts the end is 16K aligned.  A 4K-rounded value panics in
+	 * arm_vm_physmap_slide() with (orig_va & ARM_PGMASK) == 0. */
 	top_of_kernel_data =
-	    (args_phys + (uint64_t)sizeof(*args) + 4095) & ~4095ULL;
+	    (args_phys + (uint64_t)sizeof(*args) +
+	    (B2L_KERNEL_PAGE_SIZE - 1)) & ~(B2L_KERNEL_PAGE_SIZE - 1);
 	if (top_of_kernel_data < args_phys ||
 	    !range_ok(phys_base, arena_size, top_of_kernel_data, 0)) {
 		return -4;

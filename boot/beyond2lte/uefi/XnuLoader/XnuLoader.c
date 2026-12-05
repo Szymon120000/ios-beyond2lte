@@ -302,7 +302,8 @@ UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
   CopyKernel(&Macho, &Payload, PayloadBase, B2L_ARENA_BASE);
   B2lMark(&Video, 2, 0x00ff00);
 
-  DtPhysical = (B2L_ARENA_BASE + KernelSpan + 4095) & ~4095ULL;
+  DtPhysical = (B2L_ARENA_BASE + KernelSpan +
+                (B2L_KERNEL_PAGE_SIZE - 1)) & ~(B2L_KERNEL_PAGE_SIZE - 1);
   ArgsPhysical = (DtPhysical + Payload.adt_size + 7) & ~7ULL;
   if (DtPhysical < B2L_ARENA_BASE ||
       Payload.adt_size > B2L_ARENA_BASE + B2L_ARENA_SIZE - DtPhysical ||

@@ -25,6 +25,10 @@
 /* XNU arm64 16K-granule bootstrap L2 block (start.s create_bootstrap_mapping). */
 #define B2L_BOOTSTRAP_L2_SIZE 0x2000000ULL
 
+/* XNU arm64 kernel page size.  arm_vm_physmap_slide() asserts that
+ * topOfKernelData (and the Mach-O end) are aligned to this, not to 4 KiB. */
+#define B2L_KERNEL_PAGE_SIZE 0x4000ULL
+
 struct b2l_segment {
 	uint64_t va;
 	uint64_t size;
