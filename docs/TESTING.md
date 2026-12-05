@@ -37,6 +37,23 @@ python3 tools/beyond2lte/mkpayload.py \
 python3 tools/beyond2lte/mkpayload.py --check out/beyond2lte-payload.bin
 ```
 
+## QEMU kernel smoke test
+
+`tools/qemu-sweet.py` boots a `SWEETXNU` payload on QEMU's `virt` board. It
+emulates the upstream sweet device, not Exynos, so use it as a kernel
+regression check, not as evidence for the board patches:
+
+```sh
+python3 tools/mkadt.py /tmp/qemu.adt --qemu
+python3 tools/mkpayload.py out/beyond2lte-kernel/kernel.development.sweet \
+    /tmp/qemu.adt /tmp/payload-qemu.bin --cmdline 'debug=0x14e serial=3 cpus=1'
+python3 tools/qemu-sweet.py /tmp/payload-qemu.bin /tmp/qemu-run --secs 30 \
+    --kernel out/beyond2lte-kernel/kernel.development.sweet --fail-on-panic
+```
+
+`--fail-on-panic` exits 2 on a panic and 3 on a blank or undecodable screen.
+Inspect `/tmp/qemu-run/fb.txt` and `fb.png` for the snapshot.
+
 ## CI
 
 `beyond2lte.yml` runs the contract job on every push and the kernel job after

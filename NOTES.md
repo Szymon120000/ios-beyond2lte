@@ -141,6 +141,34 @@ That also explains why the earlier marker runs were inconsistent and why
 the 32MB alignment fix alone changed nothing. `diag13` writes boot_args to
 `ArgsPhysical` and uses the same kernel ladder.
 
+## QEMU smoke test of the CI kernel
+
+The CI kernel artifact was booted on the host to separate kernel problems
+from the Exynos loader. This emulates the upstream SWEET board (GICv3,
+`cortex-a76`), not the Exynos GICv2 path, so it does not validate the board
+patches. It does show that the linked 8796 kernel runs past `arm_init`,
+brings up the platform expert, the framebuffer and the VM subsystem.
+
+```sh
+python3 tools/mkadt.py /tmp/qemu.adt --qemu
+python3 tools/mkpayload.py /tmp/opencode/newtree/kernel.development.sweet \
+    /tmp/qemu.adt /tmp/payload-qemu.bin \
+    --cmdline 'debug=0x14e serial=3 cpus=1 keepsyms=1 -enable_kprintf_spam'
+python3 tools/qemu-sweet.py /tmp/payload-qemu.bin /tmp/qemu-run --secs 30 \
+    --kernel /tmp/opencode/newtree/kernel.development.sweet --fail-on-panic
+```
+
+Result (2026-12-05):
+
+- kernel `4a70545a...` (16,687,360 B), same hash as the CI artifact;
+- QEMU 11.1.3, `-M virt,gic-version=3 -cpu cortex-a76`, 30 s, exit 0, no
+  panic and an empty `qemu.log`;
+- decoded console (75 lines) reaches `SWEET: platform expert registered`,
+  `SWEET FB: AppleCLCD 1080x2400`, `SWEET HID: touch registered`,
+  `VM bootstrap done` and `ATM subsystem is initialized`;
+- `result.json` says `incomplete_decode` only because 14 glyphs in the
+  circular snapshot were unknown to the decoder (`snapshot_only: true`).
+
 ## Local checks that passed
 
 ```sh
