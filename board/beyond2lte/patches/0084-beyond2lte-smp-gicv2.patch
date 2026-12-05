@@ -1,0 +1,85 @@
+diff --git a/iokit/Kernel/arm/SweetCPU.cpp b/iokit/Kernel/arm/SweetCPU.cpp
+index 2545cf9..4fc531a 100644
+--- a/iokit/Kernel/arm/SweetCPU.cpp
++++ b/iokit/Kernel/arm/SweetCPU.cpp
+@@ -1,7 +1,8 @@
+ /*
+- * A55 SMP bring-up for sweet using XNU's legacy IOCPU interface and PSCI.
+- * The architected timer and SGI1 already enter through pe_fiq/sleh_irq.
+- * CPU_OFF, suspend and the A76 cores still require separate platform work.
++ * SMP bring-up for sweet using XNU's legacy IOCPU interface and PSCI.
++ * The architected timer and SGI already enter through pe_fiq/sleh_irq.
++ * On beyond2lte the firmware CPU IDs are MPIDR Aff1 (phys_id >> 8), and
++ * IPIs use the GICv2 distributor because ICC_SGI1R_EL1 does not exist.
+  */
+ #include <pexpert/arm64/board_config.h>
+ 
+@@ -17,6 +18,9 @@
+ #include <kern/thread.h>
+ #include <mach/mach_time.h>
+ #include <pexpert/pexpert.h>
++#if defined(BEYOND2LTE_BOARD)
++#include <pexpert/arm/beyond2lte_gicv2.h>
++#endif
+ 
+ extern "C" void sweet_secondary_entry(void);
+ extern "C" boolean_t sweet_cpu_signal_is_enabled(unsigned int cpu);
+@@ -73,7 +77,7 @@ SweetCPU::start(IOService *provider)
+ 	if (*(const uint32_t *)reg->getBytesNoCopy() != cpu->phys_id) {
+ 		return false;
+ 	}
+-	/* MPIDR Aff1 = core: 0x000-0x500 A55, 0x600/0x700 A76 */
++	/* Exynos 9820: A55 0x000-0x300, A75 0x400/0x500, M4 0x100/0x101. */
+ 	if (cpu->phys_id > 0x700 || (cpu->phys_id & 0xff) != 0 ||
+ 	    topology->num_cpus > SWEET_SMP_MAX_CPUS) {
+ 		panic("SWEET CPU: invalid topology cpu=%u mpidr=0x%x count=%u",
+@@ -82,7 +86,11 @@ SweetCPU::start(IOService *provider)
+ 	if (!IOCPU::start(provider)) {
+ 		return false;
+ 	}
++#if defined(BEYOND2LTE_BOARD)
++	cpuName = OSSymbol::withCStringNoCopy("Exynos 9820");
++#else
+ 	cpuName = OSSymbol::withCStringNoCopy("Kryo 470");
++#endif
+ 	if (cpuName == NULL) {
+ 		return false;
+ 	}
+@@ -214,6 +222,10 @@ SweetCPU::signalCPU(IOCPU *target)
+ 	if (logical >= topology->num_cpus) {
+ 		panic("SWEET CPU: invalid SGI target %u", logical);
+ 	}
++#if defined(BEYOND2LTE_BOARD)
++	/* GICv2 has no ICC_SGI1R_EL1; target the CPU interface via GICD_SGIR. */
++	beyond2lte_gicv2_send_ipi(logical);
++#else
+ 	/* Use the TARGET affinity, including Aff1, never the sender's MPIDR. */
+ 	uint64_t mpidr = topology->cpus[logical].phys_id;
+ 	unsigned int aff0 = mpidr & 0xff;
+@@ -227,6 +239,7 @@ SweetCPU::signalCPU(IOCPU *target)
+ 	__builtin_arm_dsb(DSB_ISHST);
+ 	__builtin_arm_wsr64("ICC_SGI1R_EL1", sgi);
+ 	__builtin_arm_isb(ISB_SY);
++#endif
+ }
+ 
+ kern_return_t
+@@ -239,10 +252,15 @@ SweetCPU::startCPU(vm_offset_t start_paddr, vm_offset_t arg_paddr)
+ 		panic("SWEET CPU: cpu=%u unsupported restart", getCPUNumber());
+ 	}
+ 	vm_offset_t entry = ml_static_vtop((vm_offset_t)&sweet_secondary_entry);
+-	IOLog("SWEET CPU: cpu=%u CPU_ON target=0x%x entry_pa=0x%llx context=%u\n",
+-	    getCPUNumber(), cpu->phys_id, (uint64_t)entry, getCPUNumber());
++	uint32_t target = cpu->phys_id;
++#if defined(BEYOND2LTE_BOARD)
++	/* Exynos firmware IDs are MPIDR Aff1 for the six ARM cores (0..5). */
++	target = cpu->phys_id >> 8;
++#endif
++	IOLog("SWEET CPU: cpu=%u mpidr=0x%x CPU_ON target=0x%x entry_pa=0x%llx context=%u\n",
++	    getCPUNumber(), cpu->phys_id, target, (uint64_t)entry, getCPUNumber());
+ 	__builtin_arm_dsb(DSB_SY);
+-	int32_t rc = sweet_psci_cpu_on(cpu->phys_id, entry, getCPUNumber());
++	int32_t rc = sweet_psci_cpu_on(target, entry, getCPUNumber());
+ 	IOLog("SWEET CPU: cpu=%u PSCI CPU_ON rc=%d\n", getCPUNumber(), rc);
+ 	/* cpu_start() discards PE_cpu_start's return; do not silently carry on. */
+ 	if (rc != 0) {

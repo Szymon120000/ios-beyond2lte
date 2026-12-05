@@ -235,7 +235,7 @@ UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
   UINT64 ImageBase;
   UINT64 ImageSize;
   STATIC CONST CHAR8 CommandLine[] =
-    "-v debug=0x14e serial=3 cpus=8 keepsyms=1 b2l_native_cache=0";
+    "-v debug=0x14e serial=3 cpus=1 keepsyms=1 b2l_native_cache=0";
 
   (VOID)SystemTable;
   Print(L"B2L: XNU 8796 loader for beyond2lte\r\n");

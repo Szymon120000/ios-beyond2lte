@@ -119,11 +119,12 @@ def build(board, seed=None, product_path=None):
     for cluster in board["cpu_clusters"]:
         aff1 = int(cluster["aff1"])
         for index in range(int(cluster["cores"])):
+            mpidr = num(cluster["mpidr"][index], f"{cluster['name']}.mpidr[{index}]")
             cpus.append(node(f"cpu{core}", [
                 ph(),
                 ("device_type", cstr("cpu")),
                 ("compatible", cstr(board["soc"]) + cstr("ARM,v8")),
-                ("reg", u32((aff1 << 8) | index)),
+                ("reg", u32(mpidr)),
                 ("cpu-id", u32(core)),
                 ("cluster-id", u32(aff1)),
                 ("cluster-type", u32(0)),
@@ -233,6 +234,14 @@ def check(board):
     cores = [c for c in cpu_root.children
              if dict((k, v) for k, f, v in c.props)["name"].startswith(b"cpu")]
     assert len(cores) == 8, len(cores)
+    expected_mpidrs = [
+        num(value, f"{cluster['name']}.mpidr[{index}]")
+        for cluster in board["cpu_clusters"]
+        for index, value in enumerate(cluster["mpidr"])
+    ]
+    for cpu, want in zip(cores, expected_mpidrs):
+        props = dict((k, v) for k, f, v in cpu.props)
+        assert props["reg"] == u32(want), (props["reg"], want)
     arm_io = next(c for c in root.children
                   if dict((k, v) for k, f, v in c.props)["name"] == b"arm-io\0")
     soc_base = num(board["soc_base"], "soc_base")

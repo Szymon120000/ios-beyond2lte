@@ -105,13 +105,27 @@ def load(path: str = DEFAULT_PATH) -> dict:
         raise BoardError("timebase_hz must be positive")
 
     cores = 0
+    arm_mpidrs = set()
     for cluster in board["cpu_clusters"]:
-        for key in ("name", "aff1", "cores", "clock_hz"):
+        for key in ("name", "aff1", "cores", "mpidr", "clock_hz"):
             if key not in cluster:
                 raise BoardError(f"cpu cluster missing {key}")
-        cores += int(cluster["cores"])
-        if not 1 <= int(cluster["cores"]) <= 8:
+        count = int(cluster["cores"])
+        if not 1 <= count <= 8:
             raise BoardError("cluster core count out of range")
+        mpidrs = cluster["mpidr"]
+        if not isinstance(mpidrs, list) or len(mpidrs) != count:
+            raise BoardError(f"{cluster['name']}: mpidr list must match cores")
+        for value in mpidrs:
+            phys = _number(value, f"{cluster['name']}.mpidr")
+            if not 0 <= phys <= 0xffff:
+                raise BoardError(f"{cluster['name']}: MPIDR out of range: {phys:#x}")
+            # The M4 pair aliases A55 CPU1's 0x100; MIDR disambiguates it.
+            if cluster["name"] != "M4":
+                if phys in arm_mpidrs:
+                    raise BoardError(f"duplicate ARM MPIDR: {phys:#x}")
+                arm_mpidrs.add(phys)
+        cores += count
     if cores != 8:
         raise BoardError(f"Exynos 9820 exposes 8 cores, board has {cores}")
 

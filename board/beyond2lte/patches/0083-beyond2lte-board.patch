@@ -147,38 +147,11 @@ diff --git a/pexpert/pexpert/arm/Makefile b/pexpert/pexpert/arm/Makefile
  	board_config.h \
  	boot.h \
  	consistent_debug.h \
-diff --git a/pexpert/pexpert/arm/beyond2lte_gicv2.h b/pexpert/pexpert/arm/beyond2lte_gicv2.h
-new file mode 100644
-index 0000000..b07c877
---- /dev/null
-+++ b/pexpert/pexpert/arm/beyond2lte_gicv2.h
-@@ -0,0 +1,21 @@
-+/* SPDX-License-Identifier: BSD-2-Clause
-+ * Exynos 9820 (beyond2lte) GICv2 CPU-interface access used by sleh_irq().
-+ * The distributor is programmed once in pe_init_fiq(); the IRQ path only
-+ * acknowledges and ends interrupts through the CPU interface.
-+ */
-+#ifndef _PEXPERT_ARM_BEYOND2LTE_GICV2_H_
-+#define _PEXPERT_ARM_BEYOND2LTE_GICV2_H_
-+
-+#include <stdint.h>
-+
-+#if defined(BEYOND2LTE_BOARD)
-+extern uint32_t beyond2lte_gicv2_ack(void);
-+extern void beyond2lte_gicv2_eoi(uint32_t iar);
-+extern int beyond2lte_gicv2_is_timer(uint32_t intid);
-+#else
-+static inline uint32_t beyond2lte_gicv2_ack(void) { return 1023; }
-+static inline void beyond2lte_gicv2_eoi(uint32_t iar) { (void)iar; }
-+static inline int beyond2lte_gicv2_is_timer(uint32_t intid) { (void)intid; return 0; }
-+#endif
-+
-+#endif /* ! _PEXPERT_ARM_BEYOND2LTE_GICV2_H_ */
 diff --git a/pexpert/arm/pe_fiq.c b/pexpert/arm/pe_fiq.c
-index 6089db9..428093b 100644
+index 6089db9..a83bbc2 100644
 --- a/pexpert/arm/pe_fiq.c
 +++ b/pexpert/arm/pe_fiq.c
-@@ -13,6 +13,92 @@
+@@ -13,6 +13,163 @@
  #include <pexpert/arm64/board_config.h>
  
  
@@ -186,20 +159,24 @@ index 6089db9..428093b 100644
 +/*
 + * beyond2lte (Exynos 9820) GICv2.  TrustZone owns Group 0, so the timer and
 + * SGIs are programmed as Group 1 and arrive as IRQs, exactly like the SWEET
-+ * GICv3 path.  GICC is banked per CPU, so secondary cores only need the
-+ * CPU-interface half; the distributor is programmed once by the boot CPU.
++ * GICv3 path.  In the non-secure view GICD/GICC_CTLR bit 0 enables Group 1.
++ * SGI/PPI enable, group, pending and target registers are banked per CPU, so
++ * every CPU runs the per-CPU half of pe_init_fiq().
 + */
++#include <kern/cpu_number.h>
 +#include <pexpert/arm/beyond2lte_gicv2.h>
 +
 +#define GICD_CTLR_DISABLE       0x0
-+#define GICD_CTLR_ENABLE_GRP1   0x2
 +#define GICC_CTLR_DISABLE       0x0
-+#define GICC_CTLR_ENABLE_GRP1   0x2
++#define GICC_CTLR_ENABLE_GRP1   0x1
++#define GICC_CTLR_SPLIT_EOI     (1U << 9)
 +#define GICC_PMR_ALL            0xff
-+#define GIC_PRIORITY_DEFAULT    0xa0
++#define GIC_SGI_PRIORITY        0x80
++#define GIC_TIMER_PRIORITY      0xa0
 +
 +static vm_offset_t beyond2lte_gicd_base;
 +static vm_offset_t beyond2lte_gicc_base;
++static uint32_t beyond2lte_gic_targets[MAX_CPUS];
 +
 +static inline uint32_t
 +beyond2lte_gic_read(vm_offset_t base, uint32_t offset)
@@ -212,6 +189,12 @@ index 6089db9..428093b 100644
 +{
 +	*(volatile uint32_t *)(base + offset) = value;
 +	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++static inline uint32_t
++beyond2lte_gic_target_word(uint32_t word)
++{
++	return (word | (word >> 8) | (word >> 16) | (word >> 24)) & 0xffU;
 +}
 +
 +uint32_t
@@ -233,37 +216,98 @@ index 6089db9..428093b 100644
 +}
 +
 +void
++beyond2lte_gicv2_send_ipi(unsigned int cpu)
++{
++	uint32_t target;
++
++	if (cpu >= MAX_CPUS) {
++		panic("BEYOND2LTE GIC: invalid IPI CPU %u", cpu);
++	}
++	target = __atomic_load_n(&beyond2lte_gic_targets[cpu], __ATOMIC_ACQUIRE);
++	if (target == 0) {
++		panic("BEYOND2LTE GIC: CPU %u has no target", cpu);
++	}
++	__asm__ volatile("dsb ishst" ::: "memory");
++	beyond2lte_gic_write(beyond2lte_gicd_base, GICD_SGIR,
++	    (target << 16) | (uint32_t)SWEET_IPI_SGI);
++	__asm__ volatile("dsb sy" ::: "memory");
++}
++
++void
 +pe_init_fiq(void)
 +{
-+	if (!beyond2lte_gicd_base) {
++	unsigned int cpu = cpu_number();
++	uint32_t sources = (1U << SWEET_VTIMER_INTID) | (1U << SWEET_IPI_SGI);
++	uint32_t target = 0;
++	uint32_t other = 0;
++	uint32_t typer = 0;
++	uint32_t ctlr0 = 0;
++
++	if (cpu >= MAX_CPUS) {
++		panic("BEYOND2LTE GIC: invalid CPU %u", cpu);
++	}
++	if (beyond2lte_gicd_base == 0) {
++		if (cpu != 0) {
++			panic("BEYOND2LTE GIC: CPU0 did not map the distributor");
++		}
 +		beyond2lte_gicd_base = ml_io_map(BEYOND2LTE_GICD_PA, 0x1000);
 +		beyond2lte_gicc_base = ml_io_map(BEYOND2LTE_GICC_PA, 0x2000);
 +		if (!beyond2lte_gicd_base || !beyond2lte_gicc_base) {
 +			panic("%s: cannot map the Exynos GICv2 regions", __func__);
 +		}
 +
-+		/* Route PPIs and the first SPIs to Group 1, CPU 0. */
++		typer = beyond2lte_gic_read(beyond2lte_gicd_base, GICD_TYPER);
++		ctlr0 = beyond2lte_gic_read(beyond2lte_gicd_base, GICD_CTLR);
++
++		/* Mask stale non-secure SPIs; secure Group 0 is RAZ/WI here. */
 +		beyond2lte_gic_write(beyond2lte_gicd_base, GICD_CTLR, GICD_CTLR_DISABLE);
-+		for (uint32_t i = 0; i < 32; i += 4) {
-+			beyond2lte_gic_write(beyond2lte_gicd_base, GICD_IGROUPR + i, 0xffffffffU);
-+			beyond2lte_gic_write(beyond2lte_gicd_base, GICD_IPRIORITYR + i,
-+			    GIC_PRIORITY_DEFAULT * 0x01010101U);
-+			beyond2lte_gic_write(beyond2lte_gicd_base, GICD_ITARGETSR + i, 0x01010101U);
++		uint32_t banks = (typer & 31U) + 1;
++		for (uint32_t bank = 1; bank < banks; bank++) {
++			beyond2lte_gic_write(beyond2lte_gicd_base, GICD_ICENABLER + bank * 4, UINT32_MAX);
++			beyond2lte_gic_write(beyond2lte_gicd_base, GICD_ICPENDR + bank * 4, UINT32_MAX);
 +		}
-+		/* Virtual timer PPI 27. */
-+		beyond2lte_gic_write(beyond2lte_gicd_base, GICD_ISENABLER + ((SWEET_VTIMER_INTID / 32) * 4),
-+		    1U << (SWEET_VTIMER_INTID % 32));
-+		beyond2lte_gic_write(beyond2lte_gicd_base, GICD_CTLR, GICD_CTLR_ENABLE_GRP1);
 +	}
++
++	/* SGI/PPI enable, group, pending and priority are banked per CPU. */
++	beyond2lte_gic_write(beyond2lte_gicd_base, GICD_ICENABLER, UINT32_MAX);
++	beyond2lte_gic_write(beyond2lte_gicd_base, GICD_IGROUPR,
++	    beyond2lte_gic_read(beyond2lte_gicd_base, GICD_IGROUPR) | sources);
++	beyond2lte_gic_write(beyond2lte_gicd_base, GICD_ICPENDR, sources);
++	*(volatile uint8_t *)(beyond2lte_gicd_base + GICD_IPRIORITYR + SWEET_IPI_SGI) =
++	    GIC_SGI_PRIORITY;
++	*(volatile uint8_t *)(beyond2lte_gicd_base + GICD_IPRIORITYR + SWEET_VTIMER_INTID) =
++	    GIC_TIMER_PRIORITY;
++	beyond2lte_gic_write(beyond2lte_gicd_base, GICD_ISENABLER, sources);
++
++	/* ITARGETSR0..7 is banked for SGIs/PPIs and names this CPU's bit. */
++	for (uint32_t offset = 0; target == 0 && offset < 32; offset += 4) {
++		target = beyond2lte_gic_target_word(
++		    beyond2lte_gic_read(beyond2lte_gicd_base, GICD_ITARGETSR + offset));
++	}
++	for (unsigned int i = 0; i < MAX_CPUS; i++) {
++		if (i != cpu) {
++			other |= __atomic_load_n(&beyond2lte_gic_targets[i], __ATOMIC_ACQUIRE);
++		}
++	}
++	if (target == 0 || (target & (target - 1)) != 0 || (target & other) != 0) {
++		panic("BEYOND2LTE GIC: cpu=%u invalid target=0x%x other=0x%x",
++		    cpu, target, other);
++	}
++	__atomic_store_n(&beyond2lte_gic_targets[cpu], target, __ATOMIC_RELEASE);
 +
 +	beyond2lte_gic_write(beyond2lte_gicc_base, GICC_CTLR, GICC_CTLR_DISABLE);
 +	beyond2lte_gic_write(beyond2lte_gicc_base, GICC_PMR, GICC_PMR_ALL);
 +	beyond2lte_gic_write(beyond2lte_gicc_base, GICC_BPR, 0);
-+	beyond2lte_gic_write(beyond2lte_gicc_base, GICC_CTLR, GICC_CTLR_ENABLE_GRP1);
-+	__asm__ volatile("isb sy" ::: "memory");
++	beyond2lte_gic_write(beyond2lte_gicc_base, GICC_CTLR,
++	    (beyond2lte_gic_read(beyond2lte_gicc_base, GICC_CTLR) & ~GICC_CTLR_SPLIT_EOI) |
++	    GICC_CTLR_ENABLE_GRP1);
++	beyond2lte_gic_write(beyond2lte_gicd_base, GICD_CTLR,
++	    beyond2lte_gic_read(beyond2lte_gicd_base, GICD_CTLR) | GICD_CTLR_ENABLEGRP1);
++	__asm__ volatile("dsb sy; isb sy" ::: "memory");
 +
-+	kprintf("BEYOND2LTE GIC: GICv2 timer PPI %u, counter %u Hz\n",
-+	    (unsigned)SWEET_VTIMER_INTID, (unsigned)BEYOND2LTE_COUNTER_HZ);
++	kprintf("BEYOND2LTE GIC: cpu=%u timer PPI %u SGI %u target=0x%x typer=0x%x ctlr0=0x%x ctlr=0x%x\n",
++	    cpu, (unsigned)SWEET_VTIMER_INTID, (unsigned)SWEET_IPI_SGI, target,
++	    typer, ctlr0, beyond2lte_gic_read(beyond2lte_gicc_base, GICC_CTLR));
 +}
 +
 +#else /* !BEYOND2LTE_BOARD */
@@ -271,12 +315,49 @@ index 6089db9..428093b 100644
  #if HAS_GIC_V3
  #define GICR_WAKE_TIMEOUT_NS (1000000000ULL) // timeout for redistributor wakeup (default 1s)
  MACHINE_TIMEOUT(gicr_wake_timeout_ns, "gicr-wake-timeout", GICR_WAKE_TIMEOUT_NS, MACHINE_TIMEOUT_UNIT_NSEC, NULL);
-@@ -228,3 +314,5 @@ pe_init_fiq()
+@@ -228,3 +385,5 @@ pe_init_fiq()
  {
  }
  #endif
 +
 +#endif /* !BEYOND2LTE_BOARD */
+diff --git a/pexpert/pexpert/arm/beyond2lte_gicv2.h b/pexpert/pexpert/arm/beyond2lte_gicv2.h
+new file mode 100644
+index 0000000..ee0d0e2
+--- /dev/null
++++ b/pexpert/pexpert/arm/beyond2lte_gicv2.h
+@@ -0,0 +1,31 @@
++/* SPDX-License-Identifier: BSD-2-Clause
++ * Exynos 9820 (beyond2lte) GICv2 CPU-interface access used by sleh_irq().
++ * pe_init_fiq() programs the distributor once and each CPU's banked SGI/PPI
++ * half; the IRQ path only acknowledges and ends interrupts.
++ */
++#ifndef _PEXPERT_ARM_BEYOND2LTE_GICV2_H_
++#define _PEXPERT_ARM_BEYOND2LTE_GICV2_H_
++
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#if defined(BEYOND2LTE_BOARD)
++extern uint32_t beyond2lte_gicv2_ack(void);
++extern void beyond2lte_gicv2_eoi(uint32_t iar);
++extern int beyond2lte_gicv2_is_timer(uint32_t intid);
++extern void beyond2lte_gicv2_send_ipi(unsigned int cpu);
++#else
++static inline uint32_t beyond2lte_gicv2_ack(void) { return 1023; }
++static inline void beyond2lte_gicv2_eoi(uint32_t iar) { (void)iar; }
++static inline int beyond2lte_gicv2_is_timer(uint32_t intid) { (void)intid; return 0; }
++static inline void beyond2lte_gicv2_send_ipi(unsigned int cpu) { (void)cpu; }
++#endif
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* ! _PEXPERT_ARM_BEYOND2LTE_GICV2_H_ */
 diff --git a/pexpert/pexpert/arm64/SWEET.h b/pexpert/pexpert/arm64/SWEET.h
 index b99c2f4..e7fd7c3 100644
 --- a/pexpert/pexpert/arm64/SWEET.h
@@ -329,16 +410,19 @@ index b99c2f4..e7fd7c3 100644
 +#define BEYOND2LTE_FB_STRIDE             (BEYOND2LTE_FB_WIDTH * 4U)
 +#define SWEET_VTIMER_INTID        BEYOND2LTE_TIMER_INTID
 +#define SWEET_IPI_SGI             9       // SGI used for cross-CPU signals
-+#define GIC_SPURIOUS_IRQ          1023
-+/* GICv2 distributor / CPU interface registers (Arm IHI 0048B) */
-+#define GICD_CTLR                 0x000
-+#define GICD_CTLR_ENABLEGRP1      0x2
++/* GICv2 distributor / CPU interface registers (Arm IHI 0048B).
++ * GICD_CTLR and GICD_CTLR_ENABLEGRP1 (non-secure Group 1, bit 0) come
++ * from the common SWEET GICv3 block below. */
++#define GICD_TYPER                0x004
 +#define GICD_IGROUPR              0x080
 +#define GICD_ISENABLER            0x100
++#define GICD_ICENABLER            0x180
++#define GICD_ICPENDR              0x280
 +#define GICD_IPRIORITYR           0x400
 +#define GICD_ITARGETSR            0x800
++#define GICD_SGIR                 0xf00
 +#define GICC_CTLR                 0x000
-+#define GICC_CTLR_ENABLEGRP1      0x2
++#define GICC_CTLR_ENABLEGRP1      0x1
 +#define GICC_PMR                  0x004
 +#define GICC_BPR                  0x008
 +#define GICC_IAR                  0x00C

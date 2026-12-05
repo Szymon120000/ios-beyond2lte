@@ -23,12 +23,14 @@ not continued; only verified hardware facts from them are carried over.
       with self-tests.
 - [x] XNU 8796 `boot_args` ABI pinned in `boot/beyond2lte/` and compiled by
       the contract job.
-- [x] Two-patch board series:
+- [x] Three-patch board series:
       `board/beyond2lte/patches/0082-beyond2lte-xcode16-iig.patch` (IORPC
-      compatibility for Xcode 16) and
+      compatibility for Xcode 16),
       `0083-beyond2lte-board.patch` (`SWEET.h` Exynos constants, GICv2, timer
       PPI 27, three CPU clusters, early framebuffer, B2L platform/CPU
-      personalities, and the `ufsroot0` guard).
+      personalities, and the `ufsroot0` guard), and
+      `0084-beyond2lte-smp-gicv2.patch` (GICv2 IPI hook, PSCI firmware-ID
+      mapping, Exynos CPU name).
 - [x] Contract job green: run `47543474157` (2026-12-05). Both board patches
       applied after the 81 upstream patches; ADT/payload/BOOT checks passed.
 - [x] Kernel job green on `macos-15-intel`: runs `47543474157` and
@@ -91,6 +93,17 @@ not continued; only verified hardware facts from them are carried over.
       (`0x9024db000`, low bits `0x3000`). The loader now rounds both the
       Mach-O end and `topOfKernelData` to 16K (`0x9024dc000`). `make check`
       is green; loader `47b8ba3f...`, FD `0de5e3ab...`.
+- [x] **diag15 result:** flashed and read back byte-identically. The
+      framebuffer console and IOKit came alive. Its panic is the CPU
+      topology check:
+      `panic(cpu 0 caller ...): SWEET CPU: invalid topology cpu=1 mpidr=0x1
+      @SweetCPU.cpp:80`. The ADT emitted `reg=(aff1<<8)|index`, but the
+      measured Exynos MPIDRs are A55 `0x000..0x300`, A75 `0x400/0x500`, and
+      M4 `0x100/0x101`. `diag16` emits the measured MPIDRs, reworks the
+      GICv2 init/IPI path to the proven non-secure recipe (`CTLR` bit 0,
+      per-CPU SGI9/PPI27 enable, banked `ITARGETSR` target discovery,
+      `GICD_SGIR`), maps PSCI `CPU_ON` to `phys_id >> 8`, and boots
+      `cpus=1` first to isolate CPU0 before enabling the six ARM cores.
 - [x] `XnuLoader.efi` rebuilt locally against `~/Mu-Silicium` with
       `tools/beyond2lte/build_loader.sh`: 19,968 B PE32+ EFI application,
       ARM64 (`machine 0xaa64`). The current build (16K alignment fix) has
@@ -235,26 +248,15 @@ make check    # all of the above
 
 ## Next actions (in order)
 
-1. **Waiting for user permission to flash `diag15`.** Do not flash without an
-   explicit go. `out/beyond2lte-diag15.img`, 21,274,624 B, SHA-256
-   `a2d8cf3843cdbc960650d512691da9c13f1ece20eaeb2371db425a208ee98d8a`;
-   payload 16,701,184 B, SHA-256
-   `4f818e213319204b0be65c5be17419ccab5ca16c9a5b26bb531c96963eaa1b65`;
-   ADT 9,984 B, SHA-256
-   `1a2ebf273dfb31d12f0026bbfbddd2ac5bc6c17b75be2b0a357b271e48d1bf43`;
-   loader 19,968 B, SHA-256
-   `47b8ba3f1a1e5c15f1687aa5be2d42a92285ab4930eb02a0fea01f736b0fc578`;
-   FD 4,194,304 B, SHA-256
-   `0de5e3abc201d52e2a4cb896b09137d41cb802b3e9eea6e950a652084aeef0c0`;
-   embedded kernel SHA-256
-   `3ca92a39561e4198ef568c13e46c2a2f3186120479759feae01b5d56d128f17f`.
-   It is the diag12 kernel ladder with the fixed ADT and with the loader's
-   Mach-O end and `topOfKernelData` rounded to 16 KiB.
-2. Expected: marks 1..7 with no panic at `arm_vm_init.c:1494`, then 15
-   (`arm_vm_init returned`), 16/19 (`serial_init`), 20 (`kprintf startup
-   complete`), the `BEYOND2LTE GIC: GICv2 timer PPI 27, counter 26000000 Hz`
-   line and the framebuffer console. If a mark is missing, the ladder
-   localizes it; do not add more markers.
+1. **Build `diag16` (no flash yet).** Board patches 0083/0084 and the loader
+   `cpus=1` change are staged. Push, let the kernel job build, download
+   `kernel.development.sweet`, rebuild the loader/FD/BOOT image, and record
+   every SHA-256 here. Do not flash without an explicit go.
+2. Expected: marks 1..7, then 15 (`arm_vm_init returned`), 16/19
+   (`serial_init`), 20 (`kprintf startup complete`), the
+   `BEYOND2LTE GIC: cpu=0 timer PPI 27 SGI 9 ...` line, the framebuffer
+   console and IOKit. If CPU0 passes, `diag17` raises the loader to `cpus=6`
+   to bring up the six ARM cores; M4 stays deferred.
 3. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
    (Exynos UFS), HFS+ root and launchd.
 
