@@ -161,6 +161,13 @@ AppleCLCD::start(IOService *provider)
 }
 
 static void b2l_fb_progress(uint64_t vsync);
+/* Opt-in panel bring-up marks: the panel itself becomes the log. */
+static int b2l_fb_marks_on(void);
+static void b2l_fb_rect(uint32_t *dst, uint32_t stride, uint32_t dw, uint32_t dh,
+    uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color);
+static void b2l_fb_thumb(uint32_t *dst, uint32_t stride, uint32_t dw, uint32_t dh,
+    uint32_t x0, uint32_t y0, uint32_t cells, uint32_t cell,
+    const uint32_t *src, uint32_t sstride, uint32_t sw, uint32_t sh);
 /* Written by the vsync timer, read by the user client for late-traffic
  * diagnostics; defined with the other counters below the timer. */
 static uint64_t b2l_fb_vsync_seen;
@@ -183,6 +190,16 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
 		IOMobileFramebufferUserClient *client =
 		    (IOMobileFramebufferUserClient *)fb->fClients->getObject(i);
 		client->notify(B2L_FB_NOTIFY_VSYNC, values, 6);
+	}
+	if (b2l_fb_marks_on() && fb->fPixels != 0) {
+		/* A 60 Hz two-colour square on the scanout: blinking means the
+		 * display engine and this timer are alive even when userspace
+		 * never submits another frame. */
+		b2l_fb_rect((uint32_t *)fb->fPixels, fb->fRowBytes / 4,
+		    fb->fWidth, fb->fHeight,
+		    fb->fWidth > 96 ? fb->fWidth - 96 : 0, 288, 64, 64,
+		    (count & 1) ? 0xffff00ffU : 0xff00ff00U);
+		__asm__ volatile("dsb sy" ::: "memory");
 	}
 	IOLockUnlock(fb->fLock);
 	b2l_fb_progress(count);
@@ -277,6 +294,53 @@ b2l_fb_sample(const uint32_t *pixels, uint32_t stride, uint32_t width,
 	    swap_id, nonblack, values, low, high, (unsigned long long)(sum / values));
 }
 
+/* Diagnostic overlay. Gated by b2l_fb_marks=1 and default off: the panel shows
+ * the source surface and the destination scanout side by side, so a photo
+ * distinguishes an empty render from a broken blit even when disk logging is
+ * dead. Left block = IOSurface source; right block = copied panel memory. */
+static int
+b2l_fb_marks_on(void)
+{
+	static int state = -1;
+	if (state < 0) {
+		int enabled = 0;
+		state = PE_parse_boot_argn("b2l_fb_marks", &enabled,
+		    sizeof(enabled)) && enabled == 1;
+	}
+	return state;
+}
+
+static void
+b2l_fb_rect(uint32_t *dst, uint32_t stride, uint32_t dw, uint32_t dh,
+    uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color)
+{
+	if (dst == NULL || x >= dw || y >= dh) return;
+	if (w > dw - x) w = dw - x;
+	if (h > dh - y) h = dh - y;
+	for (uint32_t yy = 0; yy < h; yy++) {
+		uint32_t *row = dst + (uint64_t)(y + yy) * stride + x;
+		for (uint32_t xx = 0; xx < w; xx++) row[xx] = color;
+	}
+}
+
+static void
+b2l_fb_thumb(uint32_t *dst, uint32_t stride, uint32_t dw, uint32_t dh,
+    uint32_t x0, uint32_t y0, uint32_t cells, uint32_t cell,
+    const uint32_t *src, uint32_t sstride, uint32_t sw, uint32_t sh)
+{
+	if (dst == NULL || src == NULL || cells < 2 || cell == 0 ||
+	    sw == 0 || sh == 0) return;
+	for (uint32_t ty = 0; ty < cells; ty++) {
+		uint32_t sy = (sh - 1) * ty / (cells - 1);
+		for (uint32_t tx = 0; tx < cells; tx++) {
+			uint32_t sx = (sw - 1) * tx / (cells - 1);
+			uint32_t v = src[(uint64_t)sy * sstride + sx];
+			b2l_fb_rect(dst, stride, dw, dh, x0 + tx * cell,
+			    y0 + ty * cell, cell, cell, v | 0xff000000U);
+		}
+	}
+}
+
 void
 AppleCLCD::swap(const uint8_t *rec)
 {
@@ -344,6 +408,27 @@ AppleCLCD::swap(const uint8_t *rec)
                 sx,sy,dx,dy,w,h);
             if(shown&&!fConsolePaused){b2l_early_gui_present();fConsolePaused=true;IOLog("B2L FB: first IOSurface frame copied to physical scanout\n");}
             if(shown&&b2l_fb_swaps_logged<=16)b2l_fb_sample((const uint32_t *)fPixels,fRowBytes/4,fWidth,fHeight,swap_id);
+            if(shown&&b2l_fb_marks_on()){
+                /* Right block samples the copied panel memory first, before the
+                 * source block is drawn over the left corner. Coloured border:
+                 * left magenta = source surface, right green = destination. */
+                uint32_t *panel=(uint32_t *)fPixels;uint32_t stride=fRowBytes/4;
+                const uint32_t *surface=(const uint32_t *)(src+s->offset);
+                if(fWidth>=432&&fHeight>=320&&s->bytesPerRow>=s->width*4){
+                    b2l_fb_thumb(panel,stride,fWidth,fHeight,220,8,32,6,
+                        panel,stride,fWidth,fHeight);
+                    b2l_fb_thumb(panel,stride,fWidth,fHeight,8,8,32,6,
+                        surface,s->bytesPerRow/4,s->width,s->height);
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,6,6,196,4,0xffff00ffU);
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,6,204,196,4,0xffff00ffU);
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,218,6,196,4,0xff00ff00U);
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,218,204,196,4,0xff00ff00U);
+                    /* Swap counter: one magenta cell per accepted swap. */
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,8,216,256,8,0xff202020U);
+                    for(uint32_t b=0;b<32&&b<swap_id;b++)
+                        b2l_fb_rect(panel,stride,fWidth,fHeight,8+b*8,216,7,8,0xffff00ffU);
+                }
+            }
             __asm__ volatile("dsb sy":::"memory");
             IOLockUnlock(fLock);
             if (shown) {
