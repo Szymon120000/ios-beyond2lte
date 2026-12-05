@@ -68,6 +68,7 @@ def build(board, seed=None, product_path=None):
     gicc_base = num(irq["cpu_interface"]["base"], "gicc.base")
     gicc_size = num(irq["cpu_interface"]["size"], "gicc.size")
     timebase = num(board["timebase_hz"], "timebase_hz")
+    soc_base = num(board["soc_base"], "soc_base")
     vtimer = int(irq["virtual_timer_intid"])
 
     display = board["display"]
@@ -147,7 +148,8 @@ def build(board, seed=None, product_path=None):
         ("compatible", cstr(irq["controller"])),
         ("interrupt-controller", b""),
         ("virtual-timer-intid", u32(vtimer)),
-        ("reg", u64(gicd_base, gicd_size, gicc_base, gicc_size)),
+        ("reg", u64(gicd_base - soc_base, gicd_size,
+                    gicc_base - soc_base, gicc_size)),
     ])
 
     arm_io = node("arm-io", [
@@ -156,7 +158,12 @@ def build(board, seed=None, product_path=None):
         ("compatible", cstr("beyond2lte-io") + cstr("arm-io")),
         ("#address-cells", u32(2)),
         ("#size-cells", u32(2)),
-        ("ranges", u64(0, 0, 0x100000000)),
+        # arm-io children are relative to the SoC register block.  The
+        # parent address must be nonzero: pe_identify_machine() returns
+        # before it reads /cpus/timebase-frequency when it is zero, which
+        # leaves gPEClockFrequencyInfo.timebase_frequency_hz at 0 and makes
+        # wfe_timeout_configure() compute an invalid EVENTI index.
+        ("ranges", u64(0, soc_base, 0x100000000 - soc_base)),
     ], [
         gic,
         node("wdt", [ph(), ("no-pmu", u32(1))]),
@@ -169,7 +176,7 @@ def build(board, seed=None, product_path=None):
         ]),
     ])
 
-    fbcon = node("beyond2lte-fbcon", [
+    fbcon = node("sweet-fbcon", [
         ph(),
         ("reg", u64(fb_base, fb_size)),
         ("width", u32(fb_width)),
@@ -226,25 +233,29 @@ def check(board):
     cores = [c for c in cpu_root.children
              if dict((k, v) for k, f, v in c.props)["name"].startswith(b"cpu")]
     assert len(cores) == 8, len(cores)
-    gic = dict((k, v) for k, f, v in
-               next(c for c in root.children
-                    if dict((k, v) for k, f, v in c.props)["name"] == b"arm-io\0")
-               .children[0].props)
+    arm_io = next(c for c in root.children
+                  if dict((k, v) for k, f, v in c.props)["name"] == b"arm-io\0")
+    soc_base = num(board["soc_base"], "soc_base")
+    assert dict((k, v) for k, f, v in arm_io.props)["ranges"] == u64(
+        0, soc_base, 0x100000000 - soc_base)
+    gic = dict((k, v) for k, f, v in arm_io.children[0].props)
     assert gic["compatible"] == cstr(irq["controller"])
-    assert gic["reg"] == u64(
-        num(irq["distributor"]["base"], "gicd"), num(irq["distributor"]["size"], "gicd"),
-        num(irq["cpu_interface"]["base"], "gicc"), num(irq["cpu_interface"]["size"], "gicc"))
+    gicd_base = num(irq["distributor"]["base"], "gicd")
+    gicd_size = num(irq["distributor"]["size"], "gicd")
+    gicc_base = num(irq["cpu_interface"]["base"], "gicc")
+    gicc_size = num(irq["cpu_interface"]["size"], "gicc")
+    assert gic["reg"] == u64(gicd_base - soc_base, gicd_size,
+                             gicc_base - soc_base, gicc_size)
     assert gic["virtual-timer-intid"] == u32(int(irq["virtual_timer_intid"]))
-    fb = children["beyond2lte-fbcon"]
+    fb = children["sweet-fbcon"]
     fbroot = board["display"]["framebuffer"]
     assert fb["reg"] == u64(num(fbroot["base"], "fb"), num(fbroot["size"], "fb"))
     assert fb["stride"] == u32(int(fbroot["stride"]))
     assert children["pram"]["reg"] == u64(memory_base + memory_size - panic_size, panic_size)
 
     print(f"ADT contract OK: {len(blob)} bytes, 8 CPUs, "
-          f"GICv2 @ {num(irq['distributor']['base'], 'gicd'):#x}/"
-          f"{num(irq['cpu_interface']['base'], 'gicc'):#x}, timer PPI "
-          f"{irq['virtual_timer_intid']}")
+          f"GICv2 @ {gicd_base:#x}/{gicc_base:#x} (SoC base {soc_base:#x}), "
+          f"timer PPI {irq['virtual_timer_intid']}")
 
 
 def main(argv=None) -> int:

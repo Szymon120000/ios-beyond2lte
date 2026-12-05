@@ -39,6 +39,7 @@
     "ipi_sgi": 9
   },
   "timebase_hz": 26000000,
+  "soc_base": "0x10000000",
   "cpu_clusters": [
     {
       "name": "A55",

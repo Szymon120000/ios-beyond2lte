@@ -50,7 +50,8 @@ def load(path: str = DEFAULT_PATH) -> dict:
         board = json.load(handle)
 
     for key in ("name", "soc", "kernel", "userspace", "identity", "memory",
-                "interrupts", "timebase_hz", "cpu_clusters", "display", "boot"):
+                "interrupts", "timebase_hz", "soc_base", "cpu_clusters",
+                "display", "boot"):
         if key not in board:
             raise BoardError(f"missing required key: {key}")
 
@@ -89,8 +90,13 @@ def load(path: str = DEFAULT_PATH) -> dict:
         raise BoardError("panic log must fit inside the owned arena")
 
     interrupts = board["interrupts"]
-    _region(interrupts["distributor"], "distributor")
-    _region(interrupts["cpu_interface"], "cpu_interface")
+    gicd_base, _ = _region(interrupts["distributor"], "distributor")
+    gicc_base, _ = _region(interrupts["cpu_interface"], "cpu_interface")
+    soc_base = _number(board["soc_base"], "soc_base")
+    if soc_base <= 0 or soc_base % 0x1000:
+        raise BoardError("soc_base must be a positive 4 KiB-aligned address")
+    if gicd_base < soc_base or gicc_base < soc_base:
+        raise BoardError("GIC regions must be at or above soc_base")
     if not 16 <= interrupts["virtual_timer_intid"] <= 31:
         raise BoardError("virtual timer must be a PPI (16..31)")
     if not 0 <= interrupts["ipi_sgi"] <= 15:
@@ -139,6 +145,7 @@ def summary(board: dict) -> str:
         f"  iOS {board['userspace']['ios']} ({board['userspace']['build']}), "
         f"{board['userspace']['product']}\n"
         f"  RAM {mem_base:#x}+{mem_size:#x}, panic log {_number(board['memory']['panic_log_size'], 'panic'):#x}\n"
+        f"  SoC base {_number(board['soc_base'], 'soc_base'):#x}\n"
         f"  GICv2 dist {gicd_base:#x}/{gicd_size:#x}, cpu {gicc_base:#x}/{gicc_size:#x}, "
         f"timer PPI {board['interrupts']['virtual_timer_intid']}, "
         f"counter {_number(board['timebase_hz'], 'timebase'):#x} Hz\n"

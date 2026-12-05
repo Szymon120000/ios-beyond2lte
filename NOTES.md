@@ -67,6 +67,21 @@ not continued; only verified hardware facts from them are carried over.
       receives `ArgsPhysical` directly; the built loader's machine code
       stores it as the ninth argument. The ABI header asserts the four
       `start.s` offsets (8/16/24/32). `make check` is green.
+- [x] **Third root cause fixed (diag13 panic):** `pe_identify_machine()`
+      returns before reading `/cpus/timebase-frequency` when
+      `pe_arm_get_soc_base_phys()` is 0. That helper reads the second
+      64-bit word of `/arm-io/ranges`; the ADT emitted
+      `<0, 0, 0x100000000>`, so the SoC base was 0 and the timebase stayed
+      0. `wfe_timeout_configure()` then divided 0 by 1e6, underflowed the
+      bit index and `wfe_timeout_init()` panicked with
+      `_enable_timebase_event_stream: invalid bit index`. The real D22AP
+      tree uses `<0, 0x200000000, 0x100000000>`, with GIC regs relative to
+      the SoC base. `board.json` now pins `soc_base=0x10000000`;
+      `mkadt.py` emits `ranges=<0, soc_base, 4G-soc_base>`, GIC regs
+      `0x101000/0x1000` and `0x102000/0x2000`, and names the framebuffer
+      node `sweet-fbcon` so `serial_init()` registers the real console.
+      `make check` is green; ADT 9,984 B, SHA-256
+      `1a2ebf273dfb31d12f0026bbfbddd2ac5bc6c17b75be2b0a357b271e48d1bf43`.
 - [x] `XnuLoader.efi` rebuilt locally against `~/Mu-Silicium` with
       `tools/beyond2lte/build_loader.sh`: 19,968 B PE32+ EFI application,
       ARM64 (`machine 0xaa64`), SHA-256
@@ -104,8 +119,14 @@ not continued; only verified hardware facts from them are carried over.
       so `arm_init` was not observed. `diag12` then showed only the white
       entry band at y=1500 and no orange `common_start` band, localizing the
       failure to the bootstrap mapping before `common_start`. That led to the
-      missing boot_args copy above. `diag13` is the same kernel ladder with
-      the corrected loader and is waiting for explicit permission to flash.
+      missing boot_args copy above.
+- [x] `diag13` (corrected loader, same kernel ladder) was flashed and read
+      back byte-identically. It reached `arm_init` and printed
+      `SWEET EARLY PANIC: _enable_timebase_event_stream: invalid bit index`,
+      which is after `PE_init_platform` and before `ml_parse_cpu_topology`.
+      That is the ADT SoC-base bug above, not the loader. `diag14` is the
+      same kernel ladder with the fixed ADT and is waiting for explicit
+      permission to flash.
 
 ## Device runs
 
@@ -125,6 +146,7 @@ with the same SHA-256.
 | diag11 | additional bars | no white line |
 | fix | 32MB-aligned `virtual_base`; clean kernel | magenta handoff line at y=250 only; no white text at top-left |
 | diag12 | entry + `common_start` + post-SCTLR ladder | white entry band at y=1500 only; no orange at y=1600 -> died in the bootstrap mapping |
+| diag13 | corrected loader; same ladder | reached `arm_init`; then `SWEET EARLY PANIC: _enable_timebase_event_stream: invalid bit index` |
 
 The clean kernel's only pre-MMU marker is the stage-0 band at y=3008
 (bottom of the panel, partly obscured), and its first post-MMU marker is
@@ -140,6 +162,12 @@ can spin in `create_l2_block_entries()` with a zero or bogus entry count.
 That also explains why the earlier marker runs were inconsistent and why
 the 32MB alignment fix alone changed nothing. `diag13` writes boot_args to
 `ArgsPhysical` and uses the same kernel ladder.
+
+`diag13` then reached `arm_init`, which confirms the loader fix. Its panic
+is the ADT SoC-base bug: with `/arm-io/ranges` parent 0,
+`pe_identify_machine()` returns before it reads the 26 MHz
+`timebase-frequency`, so `wfe_timeout_configure()` underflows the event
+index. `diag14` fixes the ADT; it does not change the kernel.
 
 ## QEMU smoke test of the CI kernel
 
@@ -184,19 +212,24 @@ make check    # all of the above
 
 ## Next actions (in order)
 
-1. **Waiting for user permission to flash `diag13`.** Do not flash without an
-   explicit go. `out/beyond2lte-diag13.img`, 21,274,624 B, SHA-256
-   `6808d4c1cb8683575c7671f0b4126af7a37c6fd02726b66e565a1c0b53380f2f`;
+1. **Waiting for user permission to flash `diag14`.** Do not flash without an
+   explicit go. `out/beyond2lte-diag14.img`, 21,274,624 B, SHA-256
+   `26319e80d0bbae776e8e56701b8db9006c3f6a160cdc247e90495eb945bbf7db`;
+   payload 16,701,184 B, SHA-256
+   `4f818e213319204b0be65c5be17419ccab5ca16c9a5b26bb531c96963eaa1b65`;
+   ADT 9,984 B, SHA-256
+   `1a2ebf273dfb31d12f0026bbfbddd2ac5bc6c17b75be2b0a357b271e48d1bf43`;
    FD SHA-256
    `87ba2f914da5ea922433573e4bafe2c1f3dccf603cdd98b1835e51c82aaa2c63`;
    embedded kernel SHA-256
    `3ca92a39561e4198ef568c13e46c2a2f3186120479759feae01b5d56d128f17f`.
-   It is the diag12 kernel ladder with the corrected loader that fills
-   `boot_args` at `ArgsPhysical`.
+   It is the diag12 kernel ladder with the corrected loader and the fixed
+   ADT (`soc_base=0x10000000`, GIC regs relative, `sweet-fbcon`).
 2. Expected with the fix: white y=1500, orange y=1600, purple y=1700, then
-   the `SWEET EARLY 1` white text at the top-left (`arm_init`). If the
-   top-left text appears, move to the next post-MMU milestone. If a band is
-   missing, the ladder localizes the new failure; do not add more markers.
+   top-left marks 1..7, then 16/19/20 and the `BEYOND2LTE GIC: GICv2 timer
+   PPI 27, counter 26000000 Hz` line; `kprintf initialized` and the
+   framebuffer console follow. If a mark is missing, the ladder localizes
+   the new failure; do not add more markers.
 3. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
    (Exynos UFS), HFS+ root and launchd.
 
