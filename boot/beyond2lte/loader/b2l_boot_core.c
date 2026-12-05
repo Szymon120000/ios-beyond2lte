@@ -183,7 +183,17 @@ b2l_parse_macho(const void *data, size_t length, struct b2l_macho *out)
 	    lowest < 0xffff000000000000ULL) {
 		return -14;
 	}
-	out->virtual_base = lowest & ~0x1fffffULL;
+	/*
+	 * start.s maps the kernel with 16K-granule L2 block descriptors.  An
+	 * L2 block covers 32MB, and create_bootstrap_mapping() assumes the
+	 * virtual and physical cursors have the same offset inside their
+	 * block.  virtBase must therefore be the 32MB-aligned block that
+	 * contains the Mach-O header: aligning to a smaller boundary (the
+	 * old 2MB value) shifts the KVA mapping by the header's offset in
+	 * the block and the first post-MMU branch fetches 16MB above the
+	 * real kernel.
+	 */
+	out->virtual_base = lowest & ~(B2L_BOOTSTRAP_L2_SIZE - 1);
 	out->virtual_end = (highest + 4095) & ~4095ULL;
 	out->entry = entry;
 	out->segment_count = n;

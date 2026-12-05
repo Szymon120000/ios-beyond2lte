@@ -20,6 +20,10 @@
 #define KERNEL_VSIZE 0x4000ULL
 #define KERNEL_CMDS 1024U
 #define CTF_CMD_OFFSET 472U
+/* The 32MB-aligned virtual base makes the test kernel span 16MB + 32KB, so
+ * the ADT and boot_args must live above the entry at +0x1004100. */
+#define DT_PHYS 0x902000000ULL
+#define ARGS_PHYS 0x903000000ULL
 
 static void
 put32(uint8_t *p, uint32_t v)
@@ -130,7 +134,10 @@ main(void)
 	build_macho(macho, sizeof(macho));
 	CHECK(b2l_parse_macho(macho, sizeof(macho), &parsed) == 0);
 	CHECK(parsed.segment_count == 1);
-	CHECK(parsed.virtual_base == 0xfffffff007000000ULL);
+	/* start.s maps the 32MB block containing the header, not the 2MB page. */
+	CHECK(parsed.virtual_base == 0xfffffff006000000ULL);
+	CHECK((parsed.virtual_base & (B2L_BOOTSTRAP_L2_SIZE - 1)) == 0);
+	CHECK(KERNEL_VA - parsed.virtual_base == 0x1004000ULL);
 	CHECK(parsed.virtual_end == KERNEL_VA + KERNEL_VSIZE);
 	CHECK(parsed.entry == KERNEL_VA + 0x100);
 
@@ -168,14 +175,14 @@ main(void)
 	memset(cmdline, 'c', sizeof(cmdline));
 	cmdline[sizeof(cmdline) - 1] = '\0';
 	CHECK(b2l_fill_boot_args(&parsed, 0x900000000ULL, 0x20000000ULL,
-	    0x900100000ULL, 8, &video, 0x900200000ULL, cmdline,
+	    DT_PHYS, 8, &video, ARGS_PHYS, cmdline,
 	    &args, &entry) == 0);
 	CHECK(args.Revision == 2 && args.Version == 2);
 	CHECK(args.virtBase == parsed.virtual_base);
 	CHECK(args.physBase == 0x900000000ULL);
 	CHECK(args.memSize == 0x20000000ULL);
-	CHECK(args.topOfKernelData == 0x900200000ULL + 4096);
-	CHECK(args.deviceTreeP == parsed.virtual_base + 0x100000ULL);
+	CHECK(args.topOfKernelData == ARGS_PHYS + 4096);
+	CHECK(args.deviceTreeP == parsed.virtual_base + (DT_PHYS - 0x900000000ULL));
 	CHECK(args.deviceTreeLength == 8);
 	CHECK(args.Video.v_baseAddr == 0xca000000ULL);
 	CHECK(args.Video.v_rowBytes == 1440 * 4);
@@ -188,27 +195,27 @@ main(void)
 	memset(cmdline, 'd', sizeof(cmdline));
 	cmdline[sizeof(cmdline) - 1] = '\0';
 	CHECK(b2l_fill_boot_args(&parsed, 0x900000000ULL, 0x20000000ULL,
-	    0x900100000ULL, 8, &video, 0x900200000ULL, cmdline,
+	    DT_PHYS, 8, &video, ARGS_PHYS, cmdline,
 	    &args, &entry) == 0);
 	CHECK(args.CommandLine[607] == '\0');
 
 	/* Rejections: arena, ADT, alignment, entry, kernel size. */
 	CHECK(b2l_fill_boot_args(&parsed, 0x900000001ULL, 0x20000000ULL,
-	    0x900100000ULL, 8, &video, 0x900200000ULL, "", &args, &entry) != 0);
+	    DT_PHYS, 8, &video, ARGS_PHYS, "", &args, &entry) != 0);
 	CHECK(b2l_fill_boot_args(&parsed, 0x900000000ULL, 0x20000001ULL,
-	    0x900100000ULL, 8, &video, 0x900200000ULL, "", &args, &entry) != 0);
+	    DT_PHYS, 8, &video, ARGS_PHYS, "", &args, &entry) != 0);
 	CHECK(b2l_fill_boot_args(&parsed, 0x900000000ULL, 0x20000000ULL,
-	    0x900100001ULL, 8, &video, 0x900200000ULL, "", &args, &entry) != 0);
+	    DT_PHYS + 1, 8, &video, ARGS_PHYS, "", &args, &entry) != 0);
 	CHECK(b2l_fill_boot_args(&parsed, 0x900000000ULL, 0x20000000ULL,
-	    0x900100000ULL, 8, &video, 0x900200004ULL, "", &args, &entry) != 0);
+	    DT_PHYS, 8, &video, ARGS_PHYS + 4, "", &args, &entry) != 0);
 	CHECK(b2l_fill_boot_args(&parsed, 0x900000000ULL, 0x20000000ULL,
-	    0x900100000ULL, 0, &video, 0x900200000ULL, "", &args, &entry) != 0);
+	    DT_PHYS, 0, &video, ARGS_PHYS, "", &args, &entry) != 0);
 	CHECK(b2l_fill_boot_args(&parsed, 0x900000000ULL, 0x20000000ULL,
-	    0xb00000000ULL, 8, &video, 0x900200000ULL, "", &args, &entry) != 0);
+	    0xb00000000ULL, 8, &video, ARGS_PHYS, "", &args, &entry) != 0);
 	CHECK(b2l_fill_boot_args(&parsed, 0x900000000ULL, 0x3000ULL,
-	    0x900100000ULL, 8, &video, 0x900200000ULL, "", &args, &entry) != 0);
+	    DT_PHYS, 8, &video, ARGS_PHYS, "", &args, &entry) != 0);
 	CHECK(b2l_fill_boot_args(NULL, 0x900000000ULL, 0x20000000ULL,
-	    0x900100000ULL, 8, &video, 0x900200000ULL, "", &args, &entry) != 0);
+	    DT_PHYS, 8, &video, ARGS_PHYS, "", &args, &entry) != 0);
 
 	/* Every record byte is deterministic for a fixed arena. */
 	for (i = 0; i < sizeof(args.CommandLine); i++) {

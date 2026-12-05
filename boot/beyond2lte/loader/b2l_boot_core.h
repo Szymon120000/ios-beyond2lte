@@ -22,6 +22,9 @@
 #define B2L_PAYLOAD_HEADER_SIZE 304
 #define B2L_PAYLOAD_SEED_SIZE 256
 
+/* XNU arm64 16K-granule bootstrap L2 block (start.s create_bootstrap_mapping). */
+#define B2L_BOOTSTRAP_L2_SIZE 0x2000000ULL
+
 struct b2l_segment {
 	uint64_t va;
 	uint64_t size;

@@ -27,7 +27,8 @@
 #define B2L_MARK_STEP  72U
 
 VOID EFIAPI B2LXnuHandoff(UINT64 EntryPhysical, UINT64 BootArgsPhysical,
-                          UINT64 CleanStart, UINT64 CleanEnd);
+                          UINT64 CleanStart, UINT64 CleanEnd,
+                          UINT64 FbPhysical, UINT64 FbStride);
 
 STATIC UINT64
 ReadCurrentEl(VOID)
@@ -117,6 +118,20 @@ GetVideo(struct beyond2lte_boot_video *Video)
     return EFI_BAD_BUFFER_SIZE;
   }
   return EFI_SUCCESS;
+}
+
+STATIC VOID
+PrintBootRegisters(const struct beyond2lte_boot_video *Video)
+{
+  UINT64 Mmfr0, Tcr, Sctlr;
+
+  __asm__ volatile("mrs %0, id_aa64mmfr0_el1" : "=r"(Mmfr0));
+  __asm__ volatile("mrs %0, tcr_el1" : "=r"(Tcr));
+  __asm__ volatile("mrs %0, sctlr_el1" : "=r"(Sctlr));
+  Print(L"B2L: GOP PA 0x%lx %lux%lu stride 0x%lx\r\n",
+        Video->v_baseAddr, Video->v_width, Video->v_height,
+        Video->v_rowBytes);
+  Print(L"B2L: MMFR0 0x%lx TCR 0x%lx SCTLR 0x%lx\r\n", Mmfr0, Tcr, Sctlr);
 }
 
 STATIC VOID
@@ -255,6 +270,7 @@ UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
   if (EFI_ERROR(Status)) {
     B2lFail(NULL, Status, L"GOP framebuffer");
   }
+  PrintBootRegisters(&Video);
   B2lMark(&Video, 0, 0x000000ff);
 
   Status = gBS->AllocatePages(AllocateAddress, EfiLoaderData,
@@ -349,7 +365,8 @@ UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
     Status = gBS->ExitBootServices(ImageHandle, MapKey);
     if (!EFI_ERROR(Status)) {
       B2lMark(&Video, 4, 0x00ff00);
-      B2LXnuHandoff(Entry, ArgsPhysical, B2L_ARENA_BASE, TopOfKernelData);
+      B2LXnuHandoff(Entry, ArgsPhysical, B2L_ARENA_BASE, TopOfKernelData,
+                    Video.v_baseAddr, Video.v_rowBytes);
       CpuDeadLoop();
     }
     if (Status != EFI_INVALID_PARAMETER) {

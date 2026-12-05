@@ -3,13 +3,16 @@
 
 .text
 /* x0 = kernel entry PA, x1 = boot_args PA, x2 = clean start,
- * x3 = clean end.  No stack, EFI call, console write or global cache
- * operation after this point. */
+ * x3 = clean end, x4 = framebuffer PA, x5 = framebuffer stride in bytes.
+ * No stack, EFI call, console write or global cache operation after this
+ * point.  The framebuffer marker is drawn with the MMU and caches off. */
 ASM_FUNC(B2LXnuHandoff)
     mov     x19, x0
     mov     x20, x1
     mov     x8, x2
     mov     x9, x3
+    mov     x21, x4
+    mov     x22, x5
     msr     daifset, #0xf
     dsb     sy
 
@@ -28,6 +31,28 @@ ASM_FUNC(B2LXnuHandoff)
     tlbi    vmalle1
     dsb     sy
     isb
+
+    /* Magenta band at y=250: the handoff sequence reached the branch with
+     * the MMU and caches off. */
+    cbz     x21, .Lno_fb
+    mov     x0, #250
+    mul     x0, x0, x22
+    add     x0, x21, x0
+    movz    w1, #0x00ff
+    movk    w1, #0x00ff, lsl #16
+    mov     x2, #60
+.Lfb_row:
+    mov     x3, #400
+    mov     x5, x0
+.Lfb_pix:
+    str     w1, [x5], #4
+    subs    x3, x3, #1
+    b.ne    .Lfb_pix
+    add     x0, x0, x22
+    subs    x2, x2, #1
+    b.ne    .Lfb_row
+    dsb     sy
+.Lno_fb:
 
     mov     x0, x20
     mov     x1, xzr
