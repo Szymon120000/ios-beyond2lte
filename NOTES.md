@@ -87,8 +87,10 @@ not continued; only verified hardware facts from them are carried over.
       - embedded kernel 16,687,360 B, SHA-256
         `4a70545ac68653ba5e649d85796ccb1903302ee92aed28bc2a9ef560025d9aad`
       - the payload is identical to the first image; only the loader/FD changed
-- [ ] The fixed image has not been flashed. The next device run is the first
-      test of the 32MB alignment fix.
+- [x] The fixed image was flashed and read back byte-identically. It reached
+      the loader handoff (magenta line at y=250) but produced no white text,
+      so `arm_init` was not observed. The diagnostic image `diag12` is ready
+      and is waiting for explicit permission to flash.
 
 ## Device runs
 
@@ -106,6 +108,13 @@ with the same SHA-256.
 | diag9 | additional bars | no new bars |
 | diag10 | additional bars | big white plus a thin white line about 25% of the way to magenta |
 | diag11 | additional bars | no white line |
+| fix | 32MB-aligned `virtual_base`; clean kernel | magenta handoff line at y=250 only; no white text at top-left |
+
+The clean kernel's only pre-MMU marker is the stage-0 band at y=3008
+(bottom of the panel, partly obscured), and its first post-MMU marker is
+`sweet_early_mark(1)` at `arm_init` entry, which should draw white text at
+the top-left through the `0xCA000000` V=P alias. Seeing neither means the
+kernel is failing before `arm_init`, not that the alignment fix was wrong.
 
 The pre-MMU markers are inconsistent, but diag2 and diag10 prove the CPU
 enters XNU and executes the early `start.s` code. The 32MB alignment bug is
@@ -127,14 +136,24 @@ make check    # all of the above
 
 ## Next actions (in order)
 
-1. With the phone in TWRP and the user present, flash
-   `out/beyond2lte-boot-fix.img` to the BOOT partition and record the exact
-   markers. The expected new signal is `SWEET EARLY 08..14` text at the top
-   of the panel; the loader marks and the handoff magenta band should still
-   appear.
-2. If the text appears, continue with the first post-MMU milestone and the
-   normal early console. If it does not, add a post-MMU marker at `arm_init`
-   entry (source patch + CI kernel) before changing anything else.
+1. **Waiting for user permission to flash the diagnostic image.** Do not
+   flash without an explicit go. `out/beyond2lte-diag12.img`, 21,274,624 B,
+   SHA-256 `1cfaf3dcf1fb6e61cbc30372a3d82abe5a472f2ee545bc55d72532c01cbffdc8`;
+   embedded kernel SHA-256
+   `3ca92a39561e4198ef568c13e46c2a2f3186120479759feae01b5d56d128f17f`.
+   It is the clean kernel plus three binary patches:
+   - stage-0 band moved from y=3008 to y=1500 (white; proves entry),
+   - orange 64x32 band at y=1600 at `common_start` entry (proves the
+     bootstrap page tables were built),
+   - purple 64x32 band at y=1700 immediately after `SCTLR_EL1` enables the
+     MMU (proves the V=P mapping and the first post-MMU fetch),
+   - the existing `sweet_early_mark(1)` white text at the top-left proves
+     the KVA branch to `arm_init`.
+2. Interpret the ladder: white 1500 only = entry ran but `common_start` was
+   not reached; white+orange only = MMU enable/first V=P fetch failed;
+   white+orange+purple but no top-left text = KVA mapping/`ret` to
+   `arm_init` failed; top-left text = `arm_init` reached and the failure is
+   later in early VM setup.
 3. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
    (Exynos UFS), HFS+ root and launchd.
 
