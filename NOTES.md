@@ -58,6 +58,26 @@ not continued; only verified hardware facts from them are carried over.
 - [ ] The EFI build is not in CI; no EDK2 workspace is vendored. The package
       is staged as `Beyond2lteXnuPkg` so it never replaces another board's
       loader.
+- [x] Firmware FD rebuilt with the embedded loader from this tree:
+      `tools/beyond2lte/build_firmware.sh` replaces
+      `beyond2ltePkg/B2LXnuEmbedded/XnuLoader.efi`, rebuilds the 4 MiB FD and
+      verifies that the embedded PE32 section is byte-identical to the loader.
+      FD SHA-256 `12ca96fb9f6b20ed3297282a4550dab34d83150afac974dd6123fda0c04be27e`.
+- [x] Full BOOT v0 image assembled from BootShim + FD + reference DTB (kernel
+      area) and the `B2LXNU03` payload (XNU + generated ADT) with
+      `tools/beyond2lte/build_boot_image.sh` and a synthetic self-test in
+      `make check`:
+      - image 21,274,624 B, SHA-256
+        `a237ea34b8ff3380d287cfcdf9570e2819c6ccbaccade39b46bb4373fd64260a`
+      - payload 16,701,192 B, SHA-256
+        `4041721e4cd9dd9aedf1c0601f0dce04d78cb2fcf5e3659b9bdbceba2ab055a5`
+      - generated ADT 9,992 B, SHA-256
+        `5d4895522806f5d4812022a3dbfff81389875bfb37e6945413c2acb8665d6e34`
+      - kernel area 4,570,494 B: BootShim 112 B + FD 4,194,304 B + DTB
+        376,078 B; DTB SHA-256
+        `f64aa61f7cac4366db56011cedee6ade1211f2d14f31d349f0e782870534d5df`
+      - reproducible with fixed ADT/payload seeds; the seed-pinned hashes are
+        for this tree, not a claim that the image boots.
 - [ ] No boot of this tree on the phone. Nothing here is device-verified.
 
 ## Local checks that passed
@@ -67,17 +87,18 @@ python3 tools/beyond2lte/board.py --check
 python3 tools/beyond2lte/mkadt.py --check
 python3 tools/beyond2lte/mkpayload.py --self-test
 python3 tools/beyond2lte/package_boot.py --self-test
+tools/beyond2lte/test_boot_image.sh   # synthetic full BOOT image
 cc -std=c11 -Wall -Wextra -Werror -I. boot/beyond2lte/test_boot_args.c -o /tmp/b2l-abi
 make loader   # B2L loader core self-test OK: 736-byte boot_args
+make check    # all of the above
 ```
 
 ## Next actions (in order)
 
-1. Build the firmware blob (BootShim + UEFI FD + reference DTB) and package a
-   BOOT image with `tools/beyond2lte/package_boot.py`.
-2. First device run: UEFI markers, early framebuffer, first timer tick.
-   Record the exact artifact hash and the recovered console in this file.
-3. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
+1. First device run: flash `out/beyond2lte-boot.img` to the BOOT partition,
+   then record UEFI markers, early framebuffer, first timer tick and the exact
+   recovered console in this file.
+2. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
    (Exynos UFS), HFS+ root and launchd.
 
 ## Hardware facts carried over

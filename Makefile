@@ -20,6 +20,7 @@ payload:
 
 boot:
 	$(PYTHON) tools/beyond2lte/package_boot.py --self-test
+	tools/beyond2lte/test_boot_image.sh
 
 loader:
 	$(CC) -std=c11 -Wall -Wextra -Werror -Iboot/beyond2lte \

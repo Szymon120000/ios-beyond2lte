@@ -38,6 +38,39 @@ page, and the trailer starts at `page_size + align(kernel_size)`. The kernel
 area is produced by the UEFI build; this repository does not duplicate the
 Mu-Silicium platform port.
 
+### Firmware FD
+
+`tools/beyond2lte/build_firmware.sh` embeds this tree's `XnuLoader.efi` in a
+prepared `beyond2ltePkg` overlay, rebuilds the 4 MiB FD, and compares the
+embedded PE32 section with the input loader:
+
+```sh
+WORKSPACE=~/Mu-Silicium \
+LOADER=~/Mu-Silicium/Build/Beyond2lteXnu/RELEASE_CLANGPDB/AARCH64/XnuLoader.efi \
+CLANG_BIN=/usr/bin tools/beyond2lte/build_firmware.sh
+```
+
+### Assembling the image
+
+`tools/beyond2lte/build_boot_image.sh` validates the BootShim header
+(`ARM\x64`, matching `FD_BASE`/`FD_SIZE`), the 4 MiB FD, the FDT magic, builds
+the `B2LXNU03` payload (generating the ADT if needed), writes the BOOT v0
+container and prints hashes:
+
+```sh
+KERNEL=kernel.development.sweet \
+FIRMWARE=SILICIUM_UEFI.fd \
+DTB=beyond2lte.dtb \
+SHIM=BootShim.bin \
+OUT=out/beyond2lte-boot.img \
+  tools/beyond2lte/build_boot_image.sh
+```
+
+`ADT_SEED` and `PAYLOAD_SEED` pin the two random seeds for a reproducible
+image. `tools/beyond2lte/test_boot_image.sh` runs the same path with synthetic
+inputs in `make check` and rejects a BootShim whose copy size differs from the
+FD.
+
 ## B2LXNU03 payload
 
 All values are little-endian.
@@ -80,6 +113,9 @@ beyond2lte loader targets XNU 12377, whose `boot_args` is 1152 bytes with a
 | `boot/beyond2lte/uefi/XnuLoader/` | EFI application, BOOT reader, handoff trampoline |
 | `boot/beyond2lte/uefi/Beyond2lteXnuPkg.dsc` | EDK2 platform description |
 | `tools/beyond2lte/build_loader.sh` | stage the package into a Mu-Silicium workspace |
+| `tools/beyond2lte/build_firmware.sh` | embed the loader and rebuild the 4 MiB FD |
+| `tools/beyond2lte/build_boot_image.sh` | assemble and verify the full BOOT v0 image |
+| `tools/beyond2lte/test_boot_image.sh` | synthetic end-to-end image test |
 
 `make loader` compiles the core on the host. Building `XnuLoader.efi` needs a
 prepared EDK2 workspace:

@@ -84,6 +84,9 @@ jobs:
             out/beyond2lte-boot.img
           python3 tools/beyond2lte/package_boot.py --check out/beyond2lte-boot.img
 
+      - name: Assemble a full BOOT image from synthetic firmware
+        run: tools/beyond2lte/test_boot_image.sh
+
       - name: Confirm the board patch sorts after upstream
         run: python3 tools/beyond2lte/check_patch_order.py
 
