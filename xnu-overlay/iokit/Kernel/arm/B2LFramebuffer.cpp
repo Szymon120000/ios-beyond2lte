@@ -161,6 +161,16 @@ AppleCLCD::start(IOService *provider)
 }
 
 static void b2l_fb_progress(uint64_t vsync);
+/* Opt-in panel bring-up marks: the panel itself becomes the log. */
+static int b2l_fb_marks_on(void);
+static void b2l_fb_rect(uint32_t *dst, uint32_t stride, uint32_t dw, uint32_t dh,
+    uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color);
+static void b2l_fb_thumb(uint32_t *dst, uint32_t stride, uint32_t dw, uint32_t dh,
+    uint32_t x0, uint32_t y0, uint32_t cells, uint32_t cell,
+    const uint32_t *src, uint32_t sstride, uint32_t sw, uint32_t sh);
+/* Written by the vsync timer, read by the user client for late-traffic
+ * diagnostics; defined with the other counters below the timer. */
+static uint64_t b2l_fb_vsync_seen;
 
 void
 AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
@@ -173,12 +183,23 @@ AppleCLCD::vsyncFired(OSObject *owner, IOTimerEventSource *sender)
 		(uint32_t)now, (uint32_t)(now >> 32),
 		0, 0,
 	};
+	__atomic_store_n(&b2l_fb_vsync_seen, count, __ATOMIC_RELAXED);
 
 	IOLockLock(fb->fLock);
 	for (unsigned int i = 0; i < fb->fClients->getCount(); i++) {
 		IOMobileFramebufferUserClient *client =
 		    (IOMobileFramebufferUserClient *)fb->fClients->getObject(i);
 		client->notify(B2L_FB_NOTIFY_VSYNC, values, 6);
+	}
+	if (b2l_fb_marks_on() && fb->fPixels != 0) {
+		/* A 60 Hz two-colour square on the scanout: blinking means the
+		 * display engine and this timer are alive even when userspace
+		 * never submits another frame. */
+		b2l_fb_rect((uint32_t *)fb->fPixels, fb->fRowBytes / 4,
+		    fb->fWidth, fb->fHeight,
+		    fb->fWidth > 96 ? fb->fWidth - 96 : 0, 288, 64, 64,
+		    (count & 1) ? 0xffff00ffU : 0xff00ff00U);
+		__asm__ volatile("dsb sy" ::: "memory");
 	}
 	IOLockUnlock(fb->fLock);
 	b2l_fb_progress(count);
@@ -215,6 +236,11 @@ get32(const uint8_t *p, uint32_t off)
 static uint32_t b2l_fb_swaps_logged;
 static uint64_t b2l_fb_received, b2l_fb_copied, b2l_fb_disabled, b2l_fb_missing,
     b2l_fb_unsupported, b2l_fb_bounds;
+/* Pacing and late-traffic evidence. After the third swap nothing calls
+ * SwapEnd again for the rest of the session, so the next boot has to answer
+ * whether the client is still talking to us at all and whether its swap
+ * records are being rejected. */
+static uint64_t b2l_fb_waits, b2l_fb_ends, b2l_fb_end_bad, b2l_fb_late;
 static uint32_t b2l_fb_last_swap, b2l_fb_last_mask, b2l_fb_last_disabled,
     b2l_fb_last_id, b2l_fb_last_format;
 
@@ -237,9 +263,84 @@ b2l_fb_progress(uint64_t vsync)
 	    __atomic_load_n(&b2l_fb_last_disabled, __ATOMIC_RELAXED),
 	    __atomic_load_n(&b2l_fb_last_id, __ATOMIC_RELAXED),
 	    __atomic_load_n(&b2l_fb_last_format, __ATOMIC_RELAXED));
+	b2l_diag_record("B2L FB TRAFFIC: vsync=%llu ends=%llu bad=%llu waits=%llu\n",
+	    (unsigned long long)vsync,
+	    (unsigned long long)__atomic_load_n(&b2l_fb_ends, __ATOMIC_RELAXED),
+	    (unsigned long long)__atomic_load_n(&b2l_fb_end_bad, __ATOMIC_RELAXED),
+	    (unsigned long long)__atomic_load_n(&b2l_fb_waits, __ATOMIC_RELAXED));
 }
 
 /* Copy each enabled layer's surface into the panel memory (no scaling). */
+static void
+b2l_fb_sample(const uint32_t *pixels, uint32_t stride, uint32_t width,
+    uint32_t height, uint32_t swap_id)
+{
+	uint32_t nonblack = 0, low = 0xffffffffU, high = 0, values = 0;
+	uint64_t sum = 0;
+
+	if (pixels == NULL || width == 0 || height == 0) return;
+	for (uint32_t y = 0; y < 8; y++) {
+		for (uint32_t x = 0; x < 8; x++) {
+			uint32_t v = pixels[(uint64_t)((height - 1) * y / 7) * stride +
+			    (width - 1) * x / 7];
+			if (v & 0x00ffffffU) nonblack++;
+			if (v < low) low = v;
+			if (v > high) high = v;
+			sum += v;
+			values++;
+		}
+	}
+	b2l_diag_record("B2L FB SAMPLE: swap=%u nonblack=%u/%u min=0x%x max=0x%x mean=0x%llx\n",
+	    swap_id, nonblack, values, low, high, (unsigned long long)(sum / values));
+}
+
+/* Diagnostic overlay. Gated by b2l_fb_marks=1 and default off: the panel shows
+ * the source surface and the destination scanout side by side, so a photo
+ * distinguishes an empty render from a broken blit even when disk logging is
+ * dead. Left block = IOSurface source; right block = copied panel memory. */
+static int
+b2l_fb_marks_on(void)
+{
+	static int state = -1;
+	if (state < 0) {
+		int enabled = 0;
+		state = PE_parse_boot_argn("b2l_fb_marks", &enabled,
+		    sizeof(enabled)) && enabled == 1;
+	}
+	return state;
+}
+
+static void
+b2l_fb_rect(uint32_t *dst, uint32_t stride, uint32_t dw, uint32_t dh,
+    uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color)
+{
+	if (dst == NULL || x >= dw || y >= dh) return;
+	if (w > dw - x) w = dw - x;
+	if (h > dh - y) h = dh - y;
+	for (uint32_t yy = 0; yy < h; yy++) {
+		uint32_t *row = dst + (uint64_t)(y + yy) * stride + x;
+		for (uint32_t xx = 0; xx < w; xx++) row[xx] = color;
+	}
+}
+
+static void
+b2l_fb_thumb(uint32_t *dst, uint32_t stride, uint32_t dw, uint32_t dh,
+    uint32_t x0, uint32_t y0, uint32_t cells, uint32_t cell,
+    const uint32_t *src, uint32_t sstride, uint32_t sw, uint32_t sh)
+{
+	if (dst == NULL || src == NULL || cells < 2 || cell == 0 ||
+	    sw == 0 || sh == 0) return;
+	for (uint32_t ty = 0; ty < cells; ty++) {
+		uint32_t sy = (sh - 1) * ty / (cells - 1);
+		for (uint32_t tx = 0; tx < cells; tx++) {
+			uint32_t sx = (sw - 1) * tx / (cells - 1);
+			uint32_t v = src[(uint64_t)sy * sstride + sx];
+			b2l_fb_rect(dst, stride, dw, dh, x0 + tx * cell,
+			    y0 + ty * cell, cell, cell, v | 0xff000000U);
+		}
+	}
+}
+
 void
 AppleCLCD::swap(const uint8_t *rec)
 {
@@ -282,8 +383,8 @@ AppleCLCD::swap(const uint8_t *rec)
 		B2LSurface *s = b2l_surface_copy(id);
 		if (b2l_fb_swaps_logged < 16) {
 			b2l_fb_swaps_logged++;
-			IOLog("B2L FB: swap %u layer %u surface %u %ux%u fmt 0x%x bpr %u a %d,%d %ux%u b %d,%d %dx%d\n",
-			    swap_id, layer, id, s ? s->width : 0, s ? s->height : 0,
+			IOLog("B2L FB: swap %u layer %u pid %d surface %u %ux%u fmt 0x%x bpr %u a %d,%d %ux%u b %d,%d %dx%d\n",
+			    swap_id, layer, proc_selfpid(), id, s ? s->width : 0, s ? s->height : 0,
 			    s ? s->pixelFormat : 0, s ? s->bytesPerRow : 0, sx, sy, get32(a, 8),
 			    get32(a, 12), dx, dy, w, h);
 		}
@@ -306,6 +407,28 @@ AppleCLCD::swap(const uint8_t *rec)
                 (const void*)src,s->memory->getLength(),s->width,s->height,s->bytesPerRow,s->offset,
                 sx,sy,dx,dy,w,h);
             if(shown&&!fConsolePaused){b2l_early_gui_present();fConsolePaused=true;IOLog("B2L FB: first IOSurface frame copied to physical scanout\n");}
+            if(shown&&b2l_fb_swaps_logged<=16)b2l_fb_sample((const uint32_t *)fPixels,fRowBytes/4,fWidth,fHeight,swap_id);
+            if(shown&&b2l_fb_marks_on()){
+                /* Right block samples the copied panel memory first, before the
+                 * source block is drawn over the left corner. Coloured border:
+                 * left magenta = source surface, right green = destination. */
+                uint32_t *panel=(uint32_t *)fPixels;uint32_t stride=fRowBytes/4;
+                const uint32_t *surface=(const uint32_t *)(src+s->offset);
+                if(fWidth>=432&&fHeight>=320&&s->bytesPerRow>=s->width*4){
+                    b2l_fb_thumb(panel,stride,fWidth,fHeight,220,8,32,6,
+                        panel,stride,fWidth,fHeight);
+                    b2l_fb_thumb(panel,stride,fWidth,fHeight,8,8,32,6,
+                        surface,s->bytesPerRow/4,s->width,s->height);
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,6,6,196,4,0xffff00ffU);
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,6,204,196,4,0xffff00ffU);
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,218,6,196,4,0xff00ff00U);
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,218,204,196,4,0xff00ff00U);
+                    /* Swap counter: one magenta cell per accepted swap. */
+                    b2l_fb_rect(panel,stride,fWidth,fHeight,8,216,256,8,0xff202020U);
+                    for(uint32_t b=0;b<32&&b<swap_id;b++)
+                        b2l_fb_rect(panel,stride,fWidth,fHeight,8+b*8,216,7,8,0xffff00ffU);
+                }
+            }
             __asm__ volatile("dsb sy":::"memory");
             IOLockUnlock(fLock);
             if (shown) {
@@ -399,6 +522,16 @@ IOMobileFramebufferUserClient::externalMethod(uint32_t selector, IOExternalMetho
     __unused void *reference)
 {
     if (args == NULL) return kIOReturnBadArgument;
+    /* After the third frame the compositor stops submitting. Record the
+     * first calls that arrive once the stall window is open, so the next
+     * boot shows whether it still talks to this user client at all. */
+    if (__atomic_load_n(&b2l_fb_vsync_seen, __ATOMIC_RELAXED) > 18000 &&
+        __atomic_fetch_add(&b2l_fb_late, 1, __ATOMIC_RELAXED) < 40) {
+        b2l_diag_record("B2L FB LATE: pid=%d selector=%u in=%u/%llu out=%u/%llu\n",
+            proc_selfpid(), selector, args->scalarInputCount,
+            (unsigned long long)args->structureInputSize,
+            args->scalarOutputCount, (unsigned long long)args->structureOutputSize);
+    }
     static unsigned samples;
     if(__atomic_fetch_add(&samples,1,__ATOMIC_RELAXED)<64)
         b2l_diag_record("B2L FB CALL: pid=%d selector=%u scalar_in=%u struct_in=%llu struct_out=%llu\n",
@@ -483,8 +616,15 @@ IOMobileFramebufferUserClient::externalMethod(uint32_t selector, IOExternalMetho
 		break;
 	case kB2LFBSwapEnd: {
 		uint8_t rec[B2L_FB_SWAP_REC_SIZE];
+		__atomic_fetch_add(&b2l_fb_ends, 1, __ATOMIC_RELAXED);
 		if (args->structureInputDescriptor != NULL ||
 		    args->structureInput == NULL || args->structureInputSize != B2L_FB_SWAP_REC_SIZE) {
+			if (__atomic_fetch_add(&b2l_fb_end_bad, 1, __ATOMIC_RELAXED) < 8) {
+				b2l_diag_record("B2L FB ENDBAD: pid=%d descriptor=%d input=%d size=%llu\n",
+				    proc_selfpid(), args->structureInputDescriptor != NULL,
+				    args->structureInput != NULL,
+				    (unsigned long long)args->structureInputSize);
+			}
 			ret = kIOReturnBadArgument;
 			break;
 		}
@@ -523,6 +663,12 @@ IOMobileFramebufferUserClient::externalMethod(uint32_t selector, IOExternalMetho
 		}
 		break;
 	case kB2LFBSwapWait:
+		/* The native wait returns once the frame that carries this swap is
+		 * on the panel; the CPU blit is already done when SwapEnd returns,
+		 * so pacing one 60 Hz interval gives the client the same cadence
+		 * instead of an immediate reply. Bounded: no lock is held here. */
+		__atomic_fetch_add(&b2l_fb_waits, 1, __ATOMIC_RELAXED);
+		IOSleep(16);
 		break;
     default: ret=kIOReturnUnsupported;break;
 	}
