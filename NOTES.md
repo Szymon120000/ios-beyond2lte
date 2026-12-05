@@ -20,12 +20,16 @@ not continued; only verified hardware facts from them are carried over.
       with self-tests.
 - [x] XNU 8796 `boot_args` ABI pinned in `boot/beyond2lte/` and compiled by
       the contract job.
-- [x] One consolidated board patch series
-      (`board/beyond2lte/patches/0082-beyond2lte-board.patch`): `SWEET.h`
-      Exynos constants, GICv2, timer PPI 27, three CPU clusters, early
-      framebuffer, B2L platform/CPU personalities, and the `ufsroot0` guard.
+- [x] Two-patch board series:
+      `board/beyond2lte/patches/0082-beyond2lte-xcode16-iig.patch` (IORPC
+      compatibility for Xcode 16) and
+      `0083-beyond2lte-board.patch` (`SWEET.h` Exynos constants, GICv2, timer
+      PPI 27, three CPU clusters, early framebuffer, B2L platform/CPU
+      personalities, and the `ufsroot0` guard).
 - [ ] Contract job has not run on GitHub yet.
-- [ ] Kernel job has not run on GitHub yet.
+- [ ] Kernel job has not run on GitHub yet. The first dispatch on `macos-14`
+      was cancelled before the runner started; the workflow now uses
+      `macos-15-intel` and prefers Xcode 15 when installed.
 - [ ] No loader exists in this tree yet; `docs/BOOT-CHAIN.md` is the contract
       the UEFI application must implement.
 - [ ] No boot of this tree on the phone. Nothing here is device-verified.

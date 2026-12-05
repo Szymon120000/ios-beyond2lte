@@ -11,12 +11,17 @@ renaming the machine config.
 | File | Purpose |
 | --- | --- |
 | `board.json` | the only copy of the device addresses and topology |
-| `patches/0082-beyond2lte-board.patch` | XNU 8796 board layer |
+| `patches/0082-beyond2lte-xcode16-iig.patch` | `IORPC.kernelContent` for newer Xcode `iig` |
+| `patches/0083-beyond2lte-board.patch` | XNU 8796 board layer |
 | `dts/beyond2lte.dts` | documentation-grade hardware tree |
 
 ## Patch contents
 
-`0082-beyond2lte-board.patch` applies after the full `xnu/patches/` series:
+`0082-beyond2lte-xcode16-iig.patch` adds the `kernelContent` member to
+`IORPC` under `KERNEL`, matching what Xcode 16's `iig` emits. It is harmless
+with Xcode 15 and keeps the build working on `macos-15-intel`.
+
+`0083-beyond2lte-board.patch` applies after the full `xnu/patches/` series:
 
 - `makedefs/MakeInc.def`: adds `-DBEYOND2LTE_BOARD=1` to the `SWEET` flags.
 - `pexpert/pexpert/arm64/SWEET.h`: GICv2 bases `0x10101000`/`0x10102000`,

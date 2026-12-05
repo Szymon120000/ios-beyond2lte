@@ -92,8 +92,10 @@ jobs:
   kernel:
     name: Build XNU 8796 with the beyond2lte board layer
     needs: contract
-    # macos-14 still ships Xcode 15.x: its iig matches the xnu-8796 IORPC ABI.
-    runs-on: macos-14
+    # macos-14 is no longer scheduled for this repository; macos-15-intel
+    # replaces it. Prefer an installed Xcode 15 for the xnu-8796 iig ABI; the
+    # 0082 board patch carries the Xcode 16 kernelContent compatibility.
+    runs-on: macos-15-intel
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -116,8 +118,14 @@ jobs:
           printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
           sudo chmod +x /usr/local/bin/xcodes
           sw_vers
-          ls -d /Applications/Xcode*.app
-          XC=$(ls -d /Applications/Xcode_*.app | sort -V | head -1)
+          ls -d /Applications/Xcode*.app || true
+          # xnu-8796 prefers the Xcode 15 iig. The 0082 patch also accepts
+          # Xcode 16's IORPC.kernelContent, so fall back to the newest Xcode.
+          XC=$(ls -d /Applications/Xcode_15*.app 2>/dev/null | sort -V | head -1)
+          if [ -z "$XC" ]; then
+            XC=$(ls -d /Applications/Xcode*.app | sort -V | head -1)
+            echo "::warning::no Xcode 15.x installed; using the newest Xcode with the 0082 iig patch"
+          fi
           echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$GITHUB_ENV"
           sudo xcode-select -s "$XC"
           xcodebuild -version
