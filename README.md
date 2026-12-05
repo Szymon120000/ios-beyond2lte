@@ -15,10 +15,10 @@ the userland is the iPhone X iOS 16 image. `board.json` records the pin and
 
 > **Status: kernel bring-up scaffold.** The board contract, Apple device-tree
 > generator, boot-args ABI and payload packager are in place and checked in
-> CI. The Exynos board patch is staged for the CI kernel build but has not run
-> there yet. **No boot of this tree on the phone is claimed.** The previous
-> beyond2lte ports are intentionally not continued here; they remain hardware
-> references only.
+> CI. The Exynos board patch builds green in CI (run `47543474157`).
+> **No boot of this tree on the phone is claimed.** The previous beyond2lte
+> ports are intentionally not continued here; they remain hardware references
+> only.
 
 ## Why a new tree
 
@@ -119,7 +119,7 @@ Samsung S-Boot
 ## Roadmap
 
 1. **Kernel build** — Exynos GICv2, timer PPI 27, three CPU clusters, early
-   framebuffer, personalities. *(CI scaffold in this tree)*
+   framebuffer, personalities. *(green in CI run `47543474157`)*
 2. **Loader** — XNU 8796 `boot_args`, B2LXNU03 payload, UEFI application,
    first console line on device.
 3. **Storage + userspace** — Exynos UFS driver, HFS+ root in `userdata`,

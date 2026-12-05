@@ -29,10 +29,13 @@ not continued; only verified hardware facts from them are carried over.
       `0083-beyond2lte-board.patch` (`SWEET.h` Exynos constants, GICv2, timer
       PPI 27, three CPU clusters, early framebuffer, B2L platform/CPU
       personalities, and the `ufsroot0` guard).
-- [ ] Contract job has not run on GitHub yet.
-- [ ] Kernel job has not run on GitHub yet. The first dispatch on `macos-14`
-      was cancelled before the runner started; the workflow now uses
-      `macos-15-intel` and prefers Xcode 15 when installed.
+- [x] Contract job green: run `47543474157` (2026-12-05). Both board patches
+      applied after the 81 upstream patches; ADT/payload/BOOT checks passed.
+- [x] Kernel job green on `macos-15-intel`: run `47543474157`, artifact
+      `beyond2lte-kernel` (73,707,988 B). The linked kernel is
+      `kernel.development.sweet`, 16,687,360 B, SHA-256
+      `4a70545ac68653ba5e649d85796ccb1903302ee92aed28bc2a9ef560025d9aad`,
+      thin arm64 `MH_EXECUTE` (`0xfeedfacf`, `CPU_TYPE_ARM64`, PIE).
 - [ ] No loader exists in this tree yet; `docs/BOOT-CHAIN.md` is the contract
       the UEFI application must implement.
 - [ ] No boot of this tree on the phone. Nothing here is device-verified.
@@ -49,21 +52,19 @@ cc -std=c11 -Wall -Wextra -Werror -I. boot/beyond2lte/test_boot_args.c -o /tmp/b
 
 ## Next actions (in order)
 
-1. Push and watch `.github/workflows/beyond2lte.yml`. If the board patch does
-   not apply after the full `xnu/patches/` series, rebase only the rejected
-   hunks; do not edit upstream patches.
-2. Confirm the kernel artifact is a linked plain arm64
-   `kernel.development.sweet` and record the CI run id and SHA-256 here.
-3. Implement the UEFI loader against `docs/BOOT-CHAIN.md`:
+1. Implement the UEFI loader against `docs/BOOT-CHAIN.md`:
    - parse the Android BOOT v0 header and the `B2LXNU03` trailer;
    - validate the thin arm64 Mach-O and every segment;
    - own the `0x900000000`/`0xFD800000` arena as `EfiLoaderData`;
    - fill the 736-byte `boot_args`;
    - `ExitBootServices`, cache maintenance, branch with `x0` = physical
      `boot_args`.
-4. First device run: UEFI markers, early framebuffer, first timer tick.
+2. Build the firmware blob (BootShim + UEFI FD + reference DTB) and package a
+   BOOT image with `tools/beyond2lte/package_boot.py`.
+3. First device run: UEFI markers, early framebuffer, first timer tick.
    Record the exact artifact hash and the recovered console in this file.
-5. Only then storage (Exynos UFS), HFS+ root, launchd.
+4. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
+   (Exynos UFS), HFS+ root and launchd.
 
 ## Hardware facts carried over
 

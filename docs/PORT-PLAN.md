@@ -18,8 +18,10 @@
 - [x] XNU 8796 `boot_args` ABI pinned and compile-checked.
 - [x] `B2LXNU03` payload and Android BOOT v0 packagers with self-tests.
 - [x] CI workflow staging both patch series.
-- [ ] First green kernel run; record run id and SHA-256 in `NOTES.md`.
-- [ ] Confirm the board patch applies after the current upstream series.
+- [x] First green kernel run: `47543474157` (2026-12-05), artifact
+      `beyond2lte-kernel`; record is in `NOTES.md`.
+- [x] Confirm the board patch applies after the current upstream series
+      (0082/0083 applied cleanly after 81 upstream patches).
 
 ## Milestone 2: loader and first console
 
