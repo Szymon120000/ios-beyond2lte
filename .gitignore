@@ -1,9 +1,22 @@
+# build outputs
+out/
+build/
+*.img
+*.bin
+*.adt
+
 # device dumps: persist/modemst/fsg hold IMEI + calibration; live DT holds the serial
 backup/
 dtb/
 recovery/
-# third-party/Apple sources fetched for reading
+fw-tmp/
+
+# Apple artifacts extracted from an IPSW (never commit)
 research/
+*.im4p
+*.dmg
+
+# third-party sources fetched for reading
 shim/out/
 xnu/out/
 xnu/out-*/

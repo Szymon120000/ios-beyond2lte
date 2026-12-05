@@ -1,16 +1,31 @@
-# Working on ios-sweet
+# Working on ios-beyond2lte
 
-- Read `NOTES.md` before starting; it contains the project goal, hardware facts,
-  current blocker, local artifact locations and the next concrete action.
-- The user switches agents frequently. Update the active handoff in `NOTES.md`
-  after each milestone and before stopping. Record commits, CI run IDs, exact
-  build/boot results and unfinished work. Distinguish observations from guesses.
-- Commit completed changes. Use `gh` for GitHub Actions kernel builds and logs.
-  Local single-file cross-compiles are useful before spending a CI run.
-- Device bring-up uses temporary `fastboot boot` images. Preserve the Android
-  installation and partition backups. The user approved (2026-10-15) using
-  internal UFS for iOS and said Android may be deleted: the iOS root goes
-  into the existing `userdata` partition (no GPT changes). Keep bootloaders,
-  recovery, modem, persist and the backups intact, and confirm each
-  destructive step with the user before running it.
-- Keep device dumps, serial numbers and downloaded Apple artifacts out of git.
+- Read `NOTES.md` first. It holds the current milestone, the last green CI
+  result, the next concrete action and the open hardware questions.
+- This tree is seeded from `dipa-studio/ios-sweet`. Keep upstream patches in
+  `xnu/patches/` untouched; every board change goes into
+  `board/beyond2lte/patches/` and is selected with `BEYOND2LTE_BOARD=1`.
+- `board/beyond2lte/board.json` is the only place device addresses live. If a
+  script needs a new address, add it there and validate it in
+  `tools/beyond2lte/board.py`.
+- Run the host contract before every commit:
+
+  ```sh
+  python3 tools/beyond2lte/board.py --check
+  python3 tools/beyond2lte/mkadt.py --check
+  python3 tools/beyond2lte/mkpayload.py --self-test
+  python3 tools/beyond2lte/package_boot.py --self-test
+  cc -std=c11 -Wall -Wextra -Werror -I. boot/beyond2lte/test_boot_args.c \
+      -o /tmp/b2l-abi && /tmp/b2l-abi
+  ```
+
+- Do not claim a device boot, working touch, display or storage without a
+  recovered log or photograph from this exact tree. Distinguish observations
+  from guesses in `NOTES.md`.
+- Never commit device dumps, serial numbers, IMEI/calibration data, Apple
+  IPSW contents, `research/`, `out/` or generated boot images.
+- The old `beyond2lte-ios` and `ios-on-beyond2lte` repositories are hardware
+  references only. Port a fact deliberately and cite where it came from; do
+  not merge their trees wholesale.
+- Commit completed, self-contained changes. Before stopping, update the
+  handoff in `NOTES.md` and push the branch.

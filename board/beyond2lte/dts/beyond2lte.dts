@@ -1,0 +1,80 @@
+/*
+ * Samsung Galaxy S10+ (beyond2lte, Exynos 9820) hardware description.
+ *
+ * Documentation-grade DTS: it records the addresses the board layer and the
+ * loaders use. It is not compiled into the XNU image; the generated Apple
+ * Device Tree in tools/beyond2lte/mkadt.py is the boot contract.
+ */
+/dts-v1/;
+
+/ {
+	model = "Samsung Galaxy S10+ (SM-G975F)";
+	compatible = "samsung,beyond2lte", "samsung,exynos9820";
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	memory@900000000 {
+		device_type = "memory";
+		/* 4056 MiB owned by the OS; the top 1 MiB is the panic log. */
+		reg = <0x9 0x00000000 0x0 0xfd800000>;
+	};
+
+	gic: interrupt-controller@10101000 {
+		compatible = "arm,gic-400";
+		#interrupt-cells = <3>;
+		interrupt-controller;
+		reg = <0x0 0x10101000 0x0 0x1000>,
+		      <0x0 0x10102000 0x0 0x2000>;
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupts = <1 27 4>;	/* virtual timer PPI 27, Group 1 */
+		clock-frequency = <26000000>;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 { device_type = "cpu"; compatible = "arm,cortex-a55"; reg = <0x000>; };
+		cpu@1 { device_type = "cpu"; compatible = "arm,cortex-a55"; reg = <0x001>; };
+		cpu@2 { device_type = "cpu"; compatible = "arm,cortex-a55"; reg = <0x002>; };
+		cpu@3 { device_type = "cpu"; compatible = "arm,cortex-a55"; reg = <0x003>; };
+		cpu@100 { device_type = "cpu"; compatible = "arm,cortex-a75"; reg = <0x100>; };
+		cpu@101 { device_type = "cpu"; compatible = "arm,cortex-a75"; reg = <0x101>; };
+		cpu@200 { device_type = "cpu"; compatible = "samsung,m4"; reg = <0x200>; };
+		cpu@201 { device_type = "cpu"; compatible = "samsung,m4"; reg = <0x201>; };
+	};
+
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	display@ca000000 {
+		compatible = "beyond2lte,framebuffer";
+		/* Firmware GOP reservation, native 1440x3040 BGRA. */
+		reg = <0x0 0xca000000 0x0 0x1400000>;
+		width = <1440>;
+		height = <3040>;
+		stride = <5760>;
+	};
+
+	ufs@13d60000 {
+		compatible = "samsung,exynos-ufs";
+		reg = <0x0 0x13d60000 0x0 0x1000>,
+		      <0x0 0x13d61000 0x0 0x1000>;
+	};
+
+	touch@104b0000 {
+		compatible = "samsung,sec-ts";
+		reg = <0x0 0x104b0000 0x0 0x100>;
+	};
+
+	pmic@15d60000 {
+		compatible = "samsung,max77705";
+		reg = <0x0 0x15d60000 0x0 0x100>;
+		pinctrl = <0x0 0x15c30000 0x0 0x1000>;
+	};
+};

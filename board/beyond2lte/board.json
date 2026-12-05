@@ -1,0 +1,101 @@
+{
+  "name": "beyond2lte",
+  "display_name": "Samsung Galaxy S10+ (SM-G975F)",
+  "soc": "samsung,exynos9820",
+  "kernel": {
+    "xnu": "8796",
+    "machine_config": "SWEET",
+    "board_define": "BEYOND2LTE_BOARD",
+    "page_size": 16384
+  },
+  "identity": {
+    "product": "iPhone10,3",
+    "target": "D22AP",
+    "chip_id": "0x8015",
+    "ecid": "0x42324c0000000001",
+    "display_scale": 3
+  },
+  "memory": {
+    "base": "0x900000000",
+    "size": "0xfd800000",
+    "panic_log_size": "0x100000"
+  },
+  "interrupts": {
+    "controller": "arm,gic-400",
+    "distributor": {
+      "base": "0x10101000",
+      "size": "0x1000"
+    },
+    "cpu_interface": {
+      "base": "0x10102000",
+      "size": "0x2000"
+    },
+    "virtual_timer_intid": 27,
+    "ipi_sgi": 9
+  },
+  "timebase_hz": 26000000,
+  "cpu_clusters": [
+    {
+      "name": "A55",
+      "aff1": 0,
+      "cores": 4,
+      "clock_hz": 1804800000
+    },
+    {
+      "name": "A75",
+      "aff1": 1,
+      "cores": 2,
+      "clock_hz": 2704000000
+    },
+    {
+      "name": "M4",
+      "aff1": 2,
+      "cores": 2,
+      "clock_hz": 2704000000
+    }
+  ],
+  "display": {
+    "framebuffer": {
+      "base": "0xca000000",
+      "size": "0x1400000",
+      "width": 1440,
+      "height": 3040,
+      "stride": 5760
+    },
+    "presented": {
+      "width": 1125,
+      "height": 2436
+    }
+  },
+  "storage": {
+    "controller": "exynos-ufs",
+    "hci": "0x13d60000",
+    "vendor": "0x13d61000",
+    "root": "userdata"
+  },
+  "touch": {
+    "driver": "sec_ts",
+    "bus": "hsi2c",
+    "controller": "0x104b0000"
+  },
+  "power": {
+    "pmic": "max77705",
+    "bus": "hsi2c",
+    "controller": "0x15d60000",
+    "pinctrl": "0x15c30000",
+    "gpio_scl": "gpm12",
+    "gpio_sda": "gpm13"
+  },
+  "boot": {
+    "chain": [
+      "S-Boot",
+      "BootShim",
+      "UEFI",
+      "XnuLoader",
+      "XNU"
+    ],
+    "payload_magic": "B2LXNU03",
+    "boot_args_size": 736,
+    "boot_line_length": 608
+  }
+}

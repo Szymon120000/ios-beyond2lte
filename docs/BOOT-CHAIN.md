@@ -1,0 +1,96 @@
+# Boot chain
+
+```
+Samsung S-Boot
+  -> BootShim
+    -> beyond2lte UEFI firmware
+      -> XnuLoader
+        -> XNU 8796
+```
+
+The phone has no `fastboot boot`. The BOOT partition is written through
+Samsung's download mode (Odin/Heimdall) or recovery. The loader is an EFI
+application because the beyond2lte UEFI port already provides the memory map,
+GOP, storage and the S-Boot handoff.
+
+## BOOT image
+
+The image is an Android BOOT v0 container:
+
+```
++--------------------------+ 0
+| BOOT v0 header (1632 B)  |
++--------------------------+ page boundary
+| kernel area:             |
+|   BootShim               |
+|   UEFI firmware FD       |
+|   reference DTB          |
++--------------------------+
+| B2LXNU03 payload trailer |
++--------------------------+
+```
+
+`tools/beyond2lte/package_boot.py` writes the container and verifies it. The
+kernel area is produced by the UEFI build; this repository does not duplicate
+the Mu-Silicium platform port.
+
+## B2LXNU03 payload
+
+All values are little-endian.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 8 | magic `B2LXNU03` |
+| 8 | 4 | version 3 |
+| 12 | 4 | header size 304 |
+| 16 | 8 | kernel size |
+| 24 | 8 | ADT size |
+| 32 | 8 | kernel offset (304) |
+| 40 | 8 | ADT offset, 4 KiB aligned after the kernel |
+| 48 | 256 | `/chosen` random seed |
+| 304 | ... | thin arm64 XNU Mach-O |
+| ... | ... | padding |
+| ... | ... | Apple device tree |
+
+The ADT travels in the payload so the loader only validates and copies bytes.
+Both the packager and the verifier reject a non-arm64 Mach-O, overlapping
+sections, a misaligned ADT and a length mismatch.
+
+## XNU 8796 boot_args
+
+XNU 8796 uses a 736-byte `boot_args` with a 608-byte command line. The older
+beyond2lte loader targets XNU 12377, whose `boot_args` is 1152 bytes with a
+1024-byte command line. The shared prefix ends at `CommandLine`, but
+`bootFlags` moves from 1136 to 720 and `memSizeActual` from 1144 to 728, so a
+12377 loader silently corrupts the 8796 record.
+
+`boot/beyond2lte/boot_args_8796.h` pins every offset and is compiled with
+`-Werror` in CI.
+
+## Loader responsibilities
+
+1. Locate the Android BOOT partition (GPT + `BlockIo`).
+2. Validate the BOOT v0 header and the `B2LXNU03` trailer.
+3. Validate the Mach-O: `0xfeedfacf`, `CPU_TYPE_ARM64`, `MH_EXECUTE`, every
+   segment inside the file, page-aligned and non-overlapping, entry inside an
+   executable segment.
+4. Allocate the `0x900000000` / `0xFD800000` arena as owned `EfiLoaderData`
+   and keep firmware, EL2 and framebuffer reservations out of it.
+5. Copy the kernel, the ADT and the seed; fill `boot_args`:
+   `virtBase`, `physBase`, `memSize`, `topOfKernelData`, `Video`,
+   `machineType`, `deviceTreeP` (kernel virtual), `deviceTreeLength`,
+   `CommandLine`, `bootFlags`, `memSizeActual`.
+6. `ExitBootServices` with a fresh map key, clean to PoC, invalidate to PoU,
+   disable MMU/D-cache/I-cache, branch to the physical entry with `x0` =
+   physical `boot_args`.
+
+No secondary CPU is started by the loader; `SweetCPU` brings them up with
+PSCI.
+
+## First console
+
+There is no usable serial console on the retail board (the debug UART is wired
+as SPI). The kernel draws its early console into the framebuffer. The first
+acceptance is a visible B2L marker followed by timer ticks, plus the persistent
+log ring if storage is already up. A red marker means the loader rejected an
+image; it is not a kernel fault.
