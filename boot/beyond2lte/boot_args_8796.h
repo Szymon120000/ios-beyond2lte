@@ -43,6 +43,10 @@ struct beyond2lte_boot_args_8796 {
 	uint64_t memSizeActual;
 };
 
+_Static_assert(offsetof(struct beyond2lte_boot_args_8796, virtBase) == 8, "virtBase offset");
+_Static_assert(offsetof(struct beyond2lte_boot_args_8796, physBase) == 16, "physBase offset");
+_Static_assert(offsetof(struct beyond2lte_boot_args_8796, memSize) == 24, "memSize offset");
+_Static_assert(offsetof(struct beyond2lte_boot_args_8796, topOfKernelData) == 32, "topOfKernelData offset");
 _Static_assert(sizeof(struct beyond2lte_boot_video) == 48, "Boot_Video size");
 _Static_assert(offsetof(struct beyond2lte_boot_args_8796, Video) == 40, "Boot_Video offset");
 _Static_assert(offsetof(struct beyond2lte_boot_args_8796, machineType) == 88, "machineType offset");

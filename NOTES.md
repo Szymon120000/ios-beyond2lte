@@ -57,12 +57,23 @@ not continued; only verified hardware facts from them are carried over.
       16MB above the copied kernel. Align to `B2L_BOOTSTRAP_L2_SIZE`
       (32MB), matching the ios-sweet `mkpayload.py`, and update the loader
       self-test. Commit `617598d`; `make check` is green.
+- [x] **Second root cause fixed:** `UefiMain()` filled `boot_args` into a
+      stack-local `Args` and then passed the separate `ArgsPhysical` address
+      to the kernel without copying the record there. The kernel read stale
+      DRAM for `virtBase`/`physBase`/`memSize`; with a bogus entry count,
+      `create_bootstrap_mapping()` spins in `create_l2_block_entries()`
+      before `common_start`. That is exactly the diag12 observation (white
+      entry band, no orange `common_start` band). `b2l_fill_boot_args()` now
+      receives `ArgsPhysical` directly; the built loader's machine code
+      stores it as the ninth argument. The ABI header asserts the four
+      `start.s` offsets (8/16/24/32). `make check` is green.
 - [x] `XnuLoader.efi` rebuilt locally against `~/Mu-Silicium` with
-      `tools/beyond2lte/build_loader.sh`: 20,480 B PE32+ EFI application,
+      `tools/beyond2lte/build_loader.sh`: 19,968 B PE32+ EFI application,
       ARM64 (`machine 0xaa64`), SHA-256
-      `6b44e31a6778ab000f62b09e2190d4fbb45a75719bed60bc069835f7d2cff177`.
-      The disassembly contains `and x11, x11, #0xfffffffffe000000`, i.e. the
-      32MB mask is in the shipped binary. It has not been run.
+      `206ffcba161ef058bfa81545eb80b60ec6fc225098823dde3e2ee2fe303baf4a`.
+      The disassembly contains `and x11, x11, #0xfffffffffe000000` (the 32MB
+      mask) and passes `ArgsPhysical` as the boot_args destination. It has
+      not been run on the device yet.
 - [ ] The EFI build is not in CI; no EDK2 workspace is vendored. The package
       is staged as `Beyond2lteXnuPkg` so it never replaces another board's
       loader.
@@ -70,7 +81,8 @@ not continued; only verified hardware facts from them are carried over.
       `tools/beyond2lte/build_firmware.sh` replaces
       `beyond2ltePkg/B2LXnuEmbedded/XnuLoader.efi`, rebuilds the 4 MiB FD and
       verifies that the embedded PE32 section is byte-identical to the loader.
-      FD SHA-256 `5429c1b7f81be172fb0537a4899273a125a008859e383bc82e4b530cb31c1133`.
+      FD SHA-256 `87ba2f914da5ea922433573e4bafe2c1f3dccf603cdd98b1835e51c82aaa2c63`
+      (previous FD was `5429c1b7...`).
 - [x] Clean BOOT v0 image with the fixed loader assembled from BootShim + FD
       + reference DTB (kernel area) and the `B2LXNU03` payload (XNU +
       generated ADT) with `tools/beyond2lte/build_boot_image.sh` and the
@@ -89,8 +101,11 @@ not continued; only verified hardware facts from them are carried over.
       - the payload is identical to the first image; only the loader/FD changed
 - [x] The fixed image was flashed and read back byte-identically. It reached
       the loader handoff (magenta line at y=250) but produced no white text,
-      so `arm_init` was not observed. The diagnostic image `diag12` is ready
-      and is waiting for explicit permission to flash.
+      so `arm_init` was not observed. `diag12` then showed only the white
+      entry band at y=1500 and no orange `common_start` band, localizing the
+      failure to the bootstrap mapping before `common_start`. That led to the
+      missing boot_args copy above. `diag13` is the same kernel ladder with
+      the corrected loader and is waiting for explicit permission to flash.
 
 ## Device runs
 
@@ -109,17 +124,22 @@ with the same SHA-256.
 | diag10 | additional bars | big white plus a thin white line about 25% of the way to magenta |
 | diag11 | additional bars | no white line |
 | fix | 32MB-aligned `virtual_base`; clean kernel | magenta handoff line at y=250 only; no white text at top-left |
+| diag12 | entry + `common_start` + post-SCTLR ladder | white entry band at y=1500 only; no orange at y=1600 -> died in the bootstrap mapping |
 
 The clean kernel's only pre-MMU marker is the stage-0 band at y=3008
 (bottom of the panel, partly obscured), and its first post-MMU marker is
 `sweet_early_mark(1)` at `arm_init` entry, which should draw white text at
-the top-left through the `0xCA000000` V=P alias. Seeing neither means the
-kernel is failing before `arm_init`, not that the alignment fix was wrong.
+the top-left through the `0xCA000000` V=P alias. `diag12` moved the entry
+band to y=1500 and added bands at `common_start` and after `SCTLR_EL1`.
+It showed the white entry band but no orange band, so the CPU enters
+`_start_first_cpu` and dies in the bootstrap mapping before `common_start`.
 
-The pre-MMU markers are inconsistent, but diag2 and diag10 prove the CPU
-enters XNU and executes the early `start.s` code. The 32MB alignment bug is
-the first source-confirmed explanation for the failure after the MMU is
-enabled. It is not yet device-verified.
+The cause was the loader's missing boot_args copy: the kernel read stale
+DRAM for `memSize`/`virtBase`/`physBase`, and `create_bootstrap_mapping()`
+can spin in `create_l2_block_entries()` with a zero or bogus entry count.
+That also explains why the earlier marker runs were inconsistent and why
+the 32MB alignment fix alone changed nothing. `diag13` writes boot_args to
+`ArgsPhysical` and uses the same kernel ladder.
 
 ## Local checks that passed
 
@@ -136,24 +156,19 @@ make check    # all of the above
 
 ## Next actions (in order)
 
-1. **Waiting for user permission to flash the diagnostic image.** Do not
-   flash without an explicit go. `out/beyond2lte-diag12.img`, 21,274,624 B,
-   SHA-256 `1cfaf3dcf1fb6e61cbc30372a3d82abe5a472f2ee545bc55d72532c01cbffdc8`;
+1. **Waiting for user permission to flash `diag13`.** Do not flash without an
+   explicit go. `out/beyond2lte-diag13.img`, 21,274,624 B, SHA-256
+   `6808d4c1cb8683575c7671f0b4126af7a37c6fd02726b66e565a1c0b53380f2f`;
+   FD SHA-256
+   `87ba2f914da5ea922433573e4bafe2c1f3dccf603cdd98b1835e51c82aaa2c63`;
    embedded kernel SHA-256
    `3ca92a39561e4198ef568c13e46c2a2f3186120479759feae01b5d56d128f17f`.
-   It is the clean kernel plus three binary patches:
-   - stage-0 band moved from y=3008 to y=1500 (white; proves entry),
-   - orange 64x32 band at y=1600 at `common_start` entry (proves the
-     bootstrap page tables were built),
-   - purple 64x32 band at y=1700 immediately after `SCTLR_EL1` enables the
-     MMU (proves the V=P mapping and the first post-MMU fetch),
-   - the existing `sweet_early_mark(1)` white text at the top-left proves
-     the KVA branch to `arm_init`.
-2. Interpret the ladder: white 1500 only = entry ran but `common_start` was
-   not reached; white+orange only = MMU enable/first V=P fetch failed;
-   white+orange+purple but no top-left text = KVA mapping/`ret` to
-   `arm_init` failed; top-left text = `arm_init` reached and the failure is
-   later in early VM setup.
+   It is the diag12 kernel ladder with the corrected loader that fills
+   `boot_args` at `ArgsPhysical`.
+2. Expected with the fix: white y=1500, orange y=1600, purple y=1700, then
+   the `SWEET EARLY 1` white text at the top-left (`arm_init`). If the
+   top-left text appears, move to the next post-MMU milestone. If a band is
+   missing, the ladder localizes the new failure; do not add more markers.
 3. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
    (Exynos UFS), HFS+ root and launchd.
 

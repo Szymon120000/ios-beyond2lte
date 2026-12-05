@@ -218,7 +218,7 @@ UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
   struct b2l_payload Payload;
   struct b2l_macho Macho;
   struct beyond2lte_boot_video Video = { 0 };
-  struct beyond2lte_boot_args_8796 Args;
+  struct beyond2lte_boot_args_8796 *Args;
   UINT64 Entry = 0;
   UINT64 KernelSpan;
   UINT64 DtPhysical;
@@ -307,9 +307,12 @@ UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
   if (DtPhysical < B2L_ARENA_BASE ||
       Payload.adt_size > B2L_ARENA_BASE + B2L_ARENA_SIZE - DtPhysical ||
       ArgsPhysical < DtPhysical ||
-      sizeof(Args) > B2L_ARENA_BASE + B2L_ARENA_SIZE - ArgsPhysical) {
+      sizeof(*Args) > B2L_ARENA_BASE + B2L_ARENA_SIZE - ArgsPhysical) {
     B2lFail(&Video, EFI_COMPROMISED_DATA, L"ADT or boot_args placement");
   }
+  /* Fill the record in place.  The kernel reads ArgsPhysical, so filling a
+   * stack copy here would hand it stale DRAM instead of these values. */
+  Args = (struct beyond2lte_boot_args_8796 *)(UINTN)ArgsPhysical;
   CopyMem((VOID *)(UINTN)DtPhysical,
           (UINT8 *)PayloadBase + Payload.adt_offset,
           (UINTN)Payload.adt_size);
@@ -319,12 +322,12 @@ UefiMain(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
                                DtPhysical, (UINT32)Payload.adt_size, &Video,
                                ArgsPhysical,
                                CommandLine,
-                               &Args, &Entry) == 0)
+                               Args, &Entry) == 0)
            ? EFI_SUCCESS : EFI_COMPROMISED_DATA;
   if (EFI_ERROR(Status)) {
     B2lFail(&Video, Status, L"boot_args");
   }
-  TopOfKernelData = Args.topOfKernelData;
+  TopOfKernelData = Args->topOfKernelData;
   B2lMark(&Video, 3, 0x00ffff);
 
   Status = gBS->HandleProtocol(ImageHandle, &gEfiLoadedImageProtocolGuid,
