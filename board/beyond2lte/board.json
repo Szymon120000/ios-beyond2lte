@@ -8,6 +8,11 @@
     "board_define": "BEYOND2LTE_BOARD",
     "page_size": 16384
   },
+  "userspace": {
+    "ios": "16.7.16",
+    "build": "20H392",
+    "product": "iPhone10,3"
+  },
   "identity": {
     "product": "iPhone10,3",
     "target": "D22AP",

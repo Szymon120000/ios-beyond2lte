@@ -5,6 +5,9 @@
 - This tree is seeded from `dipa-studio/ios-sweet`. Keep upstream patches in
   `xnu/patches/` untouched; every board change goes into
   `board/beyond2lte/patches/` and is selected with `BEYOND2LTE_BOARD=1`.
+- Keep the port on iOS 16.7.16 / XNU 8796. `board.json` and
+  `tools/beyond2lte/board.py` reject a different iOS generation; do not pull
+  in iOS 26 / newer-Darwin work.
 - `board/beyond2lte/board.json` is the only place device addresses live. If a
   script needs a new address, add it there and validate it in
   `tools/beyond2lte/board.py`.

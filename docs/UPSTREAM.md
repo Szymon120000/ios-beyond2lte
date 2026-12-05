@@ -1,5 +1,11 @@
 # Upstream relationship
 
+## Version pin
+
+This port is pinned to **iOS 16.7.16 (20H392)** / XNU 8796. It is not an
+iOS 26 or newer-Darwin port. `board/beyond2lte/board.json` records the pin and
+`tools/beyond2lte/board.py --check` refuses a different iOS generation.
+
 ## Base
 
 | Item | Value |

@@ -49,18 +49,29 @@ def load(path: str = DEFAULT_PATH) -> dict:
     with open(path, encoding="utf-8") as handle:
         board = json.load(handle)
 
-    for key in ("name", "soc", "kernel", "identity", "memory", "interrupts",
-                "timebase_hz", "cpu_clusters", "display", "boot"):
+    for key in ("name", "soc", "kernel", "userspace", "identity", "memory",
+                "interrupts", "timebase_hz", "cpu_clusters", "display", "boot"):
         if key not in board:
             raise BoardError(f"missing required key: {key}")
 
     kernel = board["kernel"]
+    if kernel.get("xnu") != "8796":
+        raise BoardError("this port is pinned to XNU 8796 (iOS 16); not another generation")
     if kernel.get("machine_config") != "SWEET":
         raise BoardError("the ios-sweet provider patches require MACHINE_CONFIG=SWEET")
     if kernel.get("board_define") != "BEYOND2LTE_BOARD":
         raise BoardError("board define must be BEYOND2LTE_BOARD")
     if kernel.get("page_size") not in (4096, 16384):
         raise BoardError("page_size must be 4096 or 16384")
+
+    userspace = board["userspace"]
+    ios = str(userspace.get("ios", ""))
+    if not ios.startswith("16."):
+        raise BoardError(f"the userland must be iOS 16.x, not {ios or 'unspecified'}")
+    if userspace.get("build") != "20H392":
+        raise BoardError("the pinned iOS 16.7.16 build is 20H392")
+    if userspace.get("product") != board["identity"].get("product"):
+        raise BoardError("userspace product and identity product disagree")
 
     boot = board["boot"]
     if boot.get("boot_args_size") != BOOT_ARGS_SIZE:
@@ -125,6 +136,8 @@ def summary(board: dict) -> str:
         f"{board['name']} ({board['display_name']}, {board['soc']})\n"
         f"  XNU {board['kernel']['xnu']} MACHINE_CONFIG={board['kernel']['machine_config']} "
         f"{board['kernel']['board_define']}=1, {board['kernel']['page_size'] // 1024}K pages\n"
+        f"  iOS {board['userspace']['ios']} ({board['userspace']['build']}), "
+        f"{board['userspace']['product']}\n"
         f"  RAM {mem_base:#x}+{mem_size:#x}, panic log {_number(board['memory']['panic_log_size'], 'panic'):#x}\n"
         f"  GICv2 dist {gicd_base:#x}/{gicd_size:#x}, cpu {gicc_base:#x}/{gicc_size:#x}, "
         f"timer PPI {board['interrupts']['virtual_timer_intid']}, "

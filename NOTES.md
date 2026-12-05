@@ -14,6 +14,9 @@ not continued; only verified hardware facts from them are carried over.
 - [x] Repository seeded from ios-sweet `45263be`; `upstream` remote kept.
 - [x] `board/beyond2lte/board.json` describes the device and is validated by
       `tools/beyond2lte/board.py`.
+- [x] Version pin: XNU 8796 + iOS 16.7.16 (20H392), checked by
+      `tools/beyond2lte/board.py`. This is deliberately not an iOS 26 tree;
+      the older XNU 12377 / newer-Darwin work is not the base.
 - [x] Apple device-tree generator (`tools/beyond2lte/mkadt.py`) with a
       `--check` self-test and optional real D22AP `/product` import.
 - [x] `B2LXNU03` payload packager/verifier and Android BOOT v0 packager, both

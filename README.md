@@ -9,6 +9,10 @@ layer. [oosexgang/hakios-xnu-kernel](https://github.com/oosexgang/hakios-xnu-ker
 is the reference for the data-driven port layout, loader contract and staged
 hardware bring-up.
 
+**Pinned to iOS 16.7.16 (20H392), not iOS 26.** The kernel is XNU 8796 and
+the userland is the iPhone X iOS 16 image. `board.json` records the pin and
+`tools/beyond2lte/board.py --check` rejects anything that is not iOS 16.x.
+
 > **Status: kernel bring-up scaffold.** The board contract, Apple device-tree
 > generator, boot-args ABI and payload packager are in place and checked in
 > CI. The Exynos board patch is staged for the CI kernel build but has not run
