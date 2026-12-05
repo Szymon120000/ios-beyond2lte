@@ -37,16 +37,16 @@ done
 
 # Stage the tree unchanged so the relative includes in the loader package
 # resolve exactly as they do in git.
-rm -rf "$WORKSPACE/B2LXnuPkg"
-mkdir -p "$WORKSPACE/B2LXnuPkg/boot/beyond2lte"
-cp -R "$repo_root/boot/beyond2lte/uefi" "$WORKSPACE/B2LXnuPkg/boot/beyond2lte/"
-cp -R "$repo_root/boot/beyond2lte/loader" "$WORKSPACE/B2LXnuPkg/boot/beyond2lte/"
-cp "$repo_root/boot/beyond2lte/boot_args_8796.h" "$WORKSPACE/B2LXnuPkg/boot/beyond2lte/"
-cp "$repo_root/boot/beyond2lte/uefi/B2LXnuPkg.dsc" "$WORKSPACE/B2LXnuPkg/"
+rm -rf "$WORKSPACE/Beyond2lteXnuPkg"
+mkdir -p "$WORKSPACE/Beyond2lteXnuPkg/boot/beyond2lte"
+cp -R "$repo_root/boot/beyond2lte/uefi" "$WORKSPACE/Beyond2lteXnuPkg/boot/beyond2lte/"
+cp -R "$repo_root/boot/beyond2lte/loader" "$WORKSPACE/Beyond2lteXnuPkg/boot/beyond2lte/"
+cp "$repo_root/boot/beyond2lte/boot_args_8796.h" "$WORKSPACE/Beyond2lteXnuPkg/boot/beyond2lte/"
+cp "$repo_root/boot/beyond2lte/uefi/Beyond2lteXnuPkg.dsc" "$WORKSPACE/Beyond2lteXnuPkg/"
 
 cd "$WORKSPACE"
 "$EDK_TOOLS_PATH/BinWrappers/PosixLike/build" \
   -a AARCH64 -t CLANGPDB -b RELEASE -n "$BUILD_JOBS" \
-  -p B2LXnuPkg/B2LXnuPkg.dsc
+  -p Beyond2lteXnuPkg/Beyond2lteXnuPkg.dsc
 
-echo "loader: $WORKSPACE/Build/B2LXnu/RELEASE_CLANGPDB/AARCH64/XnuLoader.efi"
+echo "loader: $WORKSPACE/Build/Beyond2lteXnu/RELEASE_CLANGPDB/AARCH64/XnuLoader.efi"

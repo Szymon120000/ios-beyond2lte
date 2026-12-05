@@ -43,9 +43,14 @@ not continued; only verified hardware facts from them are carried over.
       736-byte `boot_args`; `make loader` passes.
       `tools/beyond2lte/build_loader.sh` builds `XnuLoader.efi` against an
       existing Mu-Silicium workspace.
-- [ ] `XnuLoader.efi` has not been built in this tree's CI; no EDK2 workspace
-      is vendored. The EFI source comes from the verified older port but is
-      adapted to XNU 8796.
+- [x] `XnuLoader.efi` built locally against `~/Mu-Silicium` with
+      `tools/beyond2lte/build_loader.sh`: 19,968 B PE32+ EFI application,
+      ARM64 (`machine 0xaa64`), SHA-256
+      `9b84435727792c8565c91f71b61f3695cbdf3c8e5753ce4646f170ea8b56191b`.
+      It has not been run.
+- [ ] The EFI build is not in CI; no EDK2 workspace is vendored. The package
+      is staged as `Beyond2lteXnuPkg` so it never replaces another board's
+      loader.
 - [ ] No boot of this tree on the phone. Nothing here is device-verified.
 
 ## Local checks that passed
@@ -61,14 +66,11 @@ make loader   # B2L loader core self-test OK: 736-byte boot_args
 
 ## Next actions (in order)
 
-1. Build `XnuLoader.efi` with
-   `WORKSPACE=~/Mu-Silicium tools/beyond2lte/build_loader.sh` and verify the
-   output is an AArch64 PE/COFF application. Record its SHA-256 here.
-2. Build the firmware blob (BootShim + UEFI FD + reference DTB) and package a
+1. Build the firmware blob (BootShim + UEFI FD + reference DTB) and package a
    BOOT image with `tools/beyond2lte/package_boot.py`.
-3. First device run: UEFI markers, early framebuffer, first timer tick.
+2. First device run: UEFI markers, early framebuffer, first timer tick.
    Record the exact artifact hash and the recovered console in this file.
-4. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
+3. Build the iOS 16.7.16 root image from the iPhone X IPSW. Only then storage
    (Exynos UFS), HFS+ root and launchd.
 
 ## Hardware facts carried over

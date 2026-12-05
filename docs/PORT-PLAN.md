@@ -28,8 +28,9 @@
 - Keep 16K pages for the first boot.
 - [x] Port the loader core and EFI application; `make loader` covers the
       payload/Mach-O/`boot_args` contract on the host.
-- [ ] Build `XnuLoader.efi` against Mu-Silicium and record its hash.
-- Build the firmware blob (BootShim + UEFI FD + DTB) and package a BOOT image.
+- [x] Build `XnuLoader.efi` against Mu-Silicium (19,968 B PE32+ ARM64,
+      SHA-256 recorded in `NOTES.md`).
+- [ ] Build the firmware blob and package a BOOT image.
 - Acceptance on device: early B2L marker, then timer ticks. No userspace yet.
 
 ## Milestone 3: storage and userspace

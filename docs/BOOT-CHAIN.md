@@ -78,7 +78,7 @@ beyond2lte loader targets XNU 12377, whose `boot_args` is 1152 bytes with a
 | `boot/beyond2lte/loader/b2l_boot_core.c` | host-tested parser, Mach-O checks, `boot_args` |
 | `boot/beyond2lte/loader/test_boot_core.c` | synthetic kernel/payload/arena test |
 | `boot/beyond2lte/uefi/XnuLoader/` | EFI application, BOOT reader, handoff trampoline |
-| `boot/beyond2lte/uefi/B2LXnuPkg.dsc` | EDK2 platform description |
+| `boot/beyond2lte/uefi/Beyond2lteXnuPkg.dsc` | EDK2 platform description |
 | `tools/beyond2lte/build_loader.sh` | stage the package into a Mu-Silicium workspace |
 
 `make loader` compiles the core on the host. Building `XnuLoader.efi` needs a
@@ -94,6 +94,9 @@ The EFI application allocates the whole `0xFD800000` arena at
 descriptor, copies every kernel segment, places the ADT and `boot_args` after
 the kernel, and re-checks the map across `ExitBootServices` retries. It
 starts only the boot CPU; `SweetCPU` brings the other seven up with PSCI.
+
+`XnuLoader.efi` was built against Mu-Silicium on 2026-12-05 (19,968 B PE32+
+ARM64); it has not been run on the phone.
 
 ## Loader responsibilities
 

@@ -29,7 +29,7 @@ CLANG_BIN=/path/to/llvm/bin \
 Output:
 
 ```
-$WORKSPACE/Build/B2LXnu/RELEASE_CLANGPDB/AARCH64/XnuLoader.efi
+$WORKSPACE/Build/Beyond2lteXnu/RELEASE_CLANGPDB/AARCH64/XnuLoader.efi
 ```
 
 The script stages this directory unchanged, so the relative includes
@@ -49,9 +49,10 @@ payload and arena. No EDK2 is needed and no device is touched.
 | `BootPayload.c` | read-only BOOT partition scan and payload load |
 | `XnuHandoff.S` | cache clean and MMU-off branch |
 | `boot_core.c` | EDK2 wrapper around the host-tested core |
-| `B2LXnuPkg.dsc` | platform description for the EDK2 build |
+| `Beyond2lteXnuPkg.dsc` | platform description for the EDK2 build |
 
 ## Status
 
-Source-complete for the first console, but it has **not** been built or run
-from this tree. The core is host-tested; the EFI application is not.
+Source-complete for the first console, built against Mu-Silicium on
+2026-12-05 (`XnuLoader.efi`, 19,968 B PE32+ ARM64). It has **not** been run;
+the core is host-tested, the EFI application is not device-tested.

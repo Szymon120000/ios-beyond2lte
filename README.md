@@ -133,7 +133,7 @@ Samsung S-Boot
 1. **Kernel build** — Exynos GICv2, timer PPI 27, three CPU clusters, early
    framebuffer, personalities. *(green in CI run `47543474157`)*
 2. **Loader** — XNU 8796 `boot_args`, B2LXNU03 payload, UEFI application.
-   *(host core green; EFI app needs an EDK2 workspace; no device run yet)*
+   *(host core green; `XnuLoader.efi` built locally; no device run yet)*
 3. **Storage + userspace** — Exynos UFS driver, HFS+ root in `userdata`,
    launchd and the dyld shared cache.
 4. **Display + input** — IOSurface/AppleCLCD presentation, sec_ts touch,

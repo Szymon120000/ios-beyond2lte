@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Standalone XNU 8796 loader application for the beyond2lte UEFI firmware.
+# Staged as Beyond2lteXnuPkg so it cannot collide with another board package.
 [Defines]
   PLATFORM_NAME                  = B2LXnu
   PLATFORM_GUID                  = E8783571-975C-40DA-847D-2B9AB2598171
   PLATFORM_VERSION               = 0.1
   DSC_SPECIFICATION              = 0x0001001B
-  OUTPUT_DIRECTORY               = Build/B2LXnu
+  OUTPUT_DIRECTORY               = Build/Beyond2lteXnu
   SUPPORTED_ARCHITECTURES        = AARCH64
   BUILD_TARGETS                  = DEBUG|RELEASE
   SKUID_IDENTIFIER               = DEFAULT
@@ -27,4 +28,4 @@
   UefiLib|MdePkg/Library/UefiLib/UefiLib.inf
 
 [Components]
-  B2LXnuPkg/boot/beyond2lte/uefi/XnuLoader/XnuLoader.inf
+  Beyond2lteXnuPkg/boot/beyond2lte/uefi/XnuLoader/XnuLoader.inf
