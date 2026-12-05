@@ -18,7 +18,8 @@
 
 #define KERNEL_VA 0xfffffff007004000ULL
 #define KERNEL_VSIZE 0x4000ULL
-#define KERNEL_CMDS 472U
+#define KERNEL_CMDS 1024U
+#define CTF_CMD_OFFSET 472U
 
 static void
 put32(uint8_t *p, uint32_t v)
@@ -51,8 +52,8 @@ build_macho(uint8_t *buf, size_t size)
 	put32(buf + 4, 0x0100000c);
 	put32(buf + 8, 0);
 	put32(buf + 12, 2);
-	put32(buf + 16, 2);
-	put32(buf + 20, KERNEL_CMDS - 32);
+	put32(buf + 16, 3);
+	put32(buf + 20, CTF_CMD_OFFSET + 72 - 32);
 	put32(buf + 28, 0);
 
 	put32(buf + 32, 0x19);
@@ -71,6 +72,19 @@ build_macho(uint8_t *buf, size_t size)
 	put32(buf + 192, 6);
 	put32(buf + 196, 68);
 	put64(buf + 184 + 272, KERNEL_VA + 0x100);
+
+	/* XNU's __CTF is file-only: vsize 0 but a non-zero file range. */
+	put32(buf + CTF_CMD_OFFSET, 0x19);
+	put32(buf + CTF_CMD_OFFSET + 4, 72);
+	memcpy(buf + CTF_CMD_OFFSET + 8, "__CTF", 6);
+	put64(buf + CTF_CMD_OFFSET + 24, KERNEL_VA + KERNEL_VSIZE);
+	put64(buf + CTF_CMD_OFFSET + 32, 0);
+	put64(buf + CTF_CMD_OFFSET + 40, KERNEL_CMDS);
+	put64(buf + CTF_CMD_OFFSET + 48, 0x80);
+	put32(buf + CTF_CMD_OFFSET + 56, 1);
+	put32(buf + CTF_CMD_OFFSET + 60, 1);
+	put32(buf + CTF_CMD_OFFSET + 64, 0);
+	put32(buf + CTF_CMD_OFFSET + 68, 4);
 }
 
 static size_t
@@ -127,6 +141,13 @@ main(void)
 	put32(macho + 12, 6); /* MH_DYLIB */
 	CHECK(b2l_parse_macho(macho, sizeof(macho), &parsed) != 0);
 	build_macho(macho, sizeof(macho));
+
+	/* A non-empty mapped segment still has to fit its VM size. */
+	put64(macho + CTF_CMD_OFFSET + 32, 0x80);
+	put64(macho + CTF_CMD_OFFSET + 48, 0x100);
+	CHECK(b2l_parse_macho(macho, sizeof(macho), &parsed) != 0);
+	put64(macho + CTF_CMD_OFFSET + 32, 0);
+	put64(macho + CTF_CMD_OFFSET + 48, 0x80);
 
 	payload_size = build_payload(payload, macho, 4096, 8);
 	CHECK(b2l_parse_payload(payload, payload_size, &trailer) == 0);

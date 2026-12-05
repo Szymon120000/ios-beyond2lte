@@ -102,7 +102,10 @@ b2l_parse_macho(const void *data, size_t length, struct b2l_macho *out)
 			sections = read32(p + offset + 64);
 			if (sections > (size - 72) / 80 ||
 			    size != 72 + (uint64_t)sections * 80 ||
-			    file_size > vsize ||
+			    /* XNU carries file-only data in zero-vsize
+			     * segments (__CTF, __PRELINK_*); only mapped
+			     * segments must fit their VM size. */
+			    (vsize != 0 && file_size > vsize) ||
 			    (read32(p + offset + 68) & 1) ||
 			    !within(file_offset, file_size, length) ||
 			    va > U64_MAX_VALUE - vsize) {
