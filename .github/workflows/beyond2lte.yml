@@ -56,6 +56,14 @@ jobs:
             boot/beyond2lte/test_boot_args.c -o out/b2l-abi
           out/b2l-abi
 
+      - name: Build and run the loader core
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -Iboot/beyond2lte \
+            boot/beyond2lte/loader/test_boot_core.c \
+            boot/beyond2lte/loader/b2l_boot_core.c \
+            -o out/b2l-loader-core
+          out/b2l-loader-core
+
       - name: Build and verify a B2LXNU03 payload
         run: |
           python3 tools/beyond2lte/mkpayload.py --self-test

@@ -47,7 +47,7 @@ Exynos paths.
 
 ```
 board/beyond2lte/        board contract, patch series, DTS, notes
-boot/beyond2lte/         XNU 8796 boot_args ABI and loader contract
+boot/beyond2lte/         XNU 8796 boot_args ABI, loader core, UEFI app
 docs/                    architecture, hardware, boot chain, plan, testing
 tools/beyond2lte/        board check, ADT generator, payload/BOOT packagers
 shim/  tools/  xnu/      ios-sweet base (upstream)
@@ -75,6 +75,7 @@ python3 tools/beyond2lte/mkpayload.py --self-test
 python3 tools/beyond2lte/package_boot.py --self-test
 cc -std=c11 -Wall -Wextra -Werror -I. \
     boot/beyond2lte/test_boot_args.c -o /tmp/b2l-abi && /tmp/b2l-abi
+make loader   # compile and run the host loader core test
 
 mkdir -p out
 python3 tools/beyond2lte/mkadt.py out/beyond2lte.adt --seed "$(printf '5a%.0s' {1..64})"
@@ -102,9 +103,20 @@ python3 tools/beyond2lte/package_boot.py \
   --trailer out/beyond2lte-payload.bin out/beyond2lte-boot.img
 ```
 
-Step 4's firmware blob is produced by the beyond2lte UEFI build; the loader
-side is specified in [docs/BOOT-CHAIN.md](docs/BOOT-CHAIN.md) and is the next
-milestone.
+Step 4's firmware blob is produced by the beyond2lte UEFI build. This tree
+now contains the loader itself (`boot/beyond2lte/loader` and
+`boot/beyond2lte/uefi`); build the EFI application against an existing
+Mu-Silicium workspace:
+
+```sh
+WORKSPACE=~/Mu-Silicium CLANG_BIN=/path/to/llvm/bin \
+  tools/beyond2lte/build_loader.sh
+```
+
+The host core (`make loader`) parses the B2LXNU03 trailer and the Mach-O,
+checks the 736-byte `boot_args` against the board arena, and rejects
+truncated, overlapping or non-arm64 inputs. The EFI application is the only
+part that needs EDK2. See [docs/BOOT-CHAIN.md](docs/BOOT-CHAIN.md).
 
 ## Boot chain
 
@@ -120,8 +132,8 @@ Samsung S-Boot
 
 1. **Kernel build** — Exynos GICv2, timer PPI 27, three CPU clusters, early
    framebuffer, personalities. *(green in CI run `47543474157`)*
-2. **Loader** — XNU 8796 `boot_args`, B2LXNU03 payload, UEFI application,
-   first console line on device.
+2. **Loader** — XNU 8796 `boot_args`, B2LXNU03 payload, UEFI application.
+   *(host core green; EFI app needs an EDK2 workspace; no device run yet)*
 3. **Storage + userspace** — Exynos UFS driver, HFS+ root in `userdata`,
    launchd and the dyld shared cache.
 4. **Display + input** — IOSurface/AppleCLCD presentation, sec_ts touch,

@@ -62,6 +62,17 @@ the `B2LXNU03` payload appended as a trailer. The UEFI application reads the
 payload, owns the Exynos RAM arena, fills the XNU 8796 `boot_args`, exits boot
 services and branches to the kernel. See [BOOT-CHAIN.md](BOOT-CHAIN.md).
 
+The loader is split so most of it is testable on the host:
+
+- `boot/beyond2lte/loader/b2l_boot_core.c` has no EFI calls. It validates the
+  payload and Mach-O and fills the 736-byte `boot_args`; `make loader` runs it
+  against a synthetic image.
+- `boot/beyond2lte/uefi/XnuLoader/` is the EDK2 application. It reads the BOOT
+  partition through `BlockIo`/`DiskIo`, allocates the fixed arena, calls the
+  core and performs the MMU-off handoff.
+- `tools/beyond2lte/build_loader.sh` stages both into an existing Mu-Silicium
+  workspace. The firmware platform remains external.
+
 The payload carries the ADT instead of regenerating it in firmware, so
 `mkadt.py` remains the single source of truth.
 
@@ -70,10 +81,11 @@ The payload carries the ADT instead of regenerating it in firmware, so
 `.github/workflows/beyond2lte.yml` has two jobs:
 
 1. `contract` (Linux): board validation, ADT round-trip, payload and BOOT
-   self-tests, boot-args compile check.
-2. `kernel` (macOS 14, Xcode 15): fetch the pinned darwin-xnu-build, stage
-   `xnu/patches/` then `board/beyond2lte/patches/`, build with
-   `MACHINE_CONFIG=SWEET BEYOND2LTE_BOARD=1`, upload the kernel and log.
+   self-tests, boot-args compile check, loader-core test.
+2. `kernel` (macOS 15 Intel, Xcode 15 preferred): fetch the pinned
+   darwin-xnu-build, stage `xnu/patches/` then `board/beyond2lte/patches/`,
+   build with `MACHINE_CONFIG=SWEET BEYOND2LTE_BOARD=1`, upload the kernel
+   and log.
 
 No job runs a device. A green kernel artifact is a compile result, not a boot
 claim.

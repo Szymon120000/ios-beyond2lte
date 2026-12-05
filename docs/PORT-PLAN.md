@@ -26,7 +26,9 @@
 ## Milestone 2: loader and first console
 
 - Keep 16K pages for the first boot.
-- Implement the UEFI loader to [BOOT-CHAIN.md](BOOT-CHAIN.md).
+- [x] Port the loader core and EFI application; `make loader` covers the
+      payload/Mach-O/`boot_args` contract on the host.
+- [ ] Build `XnuLoader.efi` against Mu-Silicium and record its hash.
 - Build the firmware blob (BootShim + UEFI FD + DTB) and package a BOOT image.
 - Acceptance on device: early B2L marker, then timer ticks. No userspace yet.
 

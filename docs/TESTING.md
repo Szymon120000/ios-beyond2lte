@@ -10,7 +10,16 @@ python3 tools/beyond2lte/package_boot.py --self-test
 
 cc -std=c11 -Wall -Wextra -Werror -I. \
     boot/beyond2lte/test_boot_args.c -o /tmp/b2l-abi && /tmp/b2l-abi
+
+cc -std=c11 -Wall -Wextra -Werror -Iboot/beyond2lte \
+    boot/beyond2lte/loader/test_boot_core.c \
+    boot/beyond2lte/loader/b2l_boot_core.c -o /tmp/b2l-loader && /tmp/b2l-loader
 ```
+
+The loader test builds a synthetic thin arm64 `MH_EXECUTE`, a `B2LXNU03`
+payload and a 736-byte `boot_args`, then checks the parser rejections:
+truncation, wrong magic, `MH_DYLIB`, bad segment ranges, overlapping ADT,
+misaligned arena, entry outside the kernel, and command-line truncation.
 
 Generate a deterministic artifact and verify it:
 
@@ -39,10 +48,13 @@ available. Record each result in `NOTES.md`:
 - artifact `kernel.development.sweet` size and SHA-256;
 - the first compile error, if any.
 
+The contract job also compiles and runs the loader core on every push, so a
+payload or `boot_args` regression fails before the macOS job starts.
+
 ## Device test
 
-Nothing in this repository has been tested on a phone yet. When a loader
-exists, use this order:
+The loader source exists now. Nothing in this repository has been tested on a
+phone yet, so use this order:
 
 1. Keep `persist`, `modemst1`, `modemst2`, `fsg`, `fsc`, `boot`, `dtbo` and
    `vbmeta` backed up. Confirm the exact BOOT image hash before flashing.

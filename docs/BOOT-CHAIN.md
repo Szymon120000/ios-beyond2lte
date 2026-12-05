@@ -20,19 +20,23 @@ The image is an Android BOOT v0 container:
 ```
 +--------------------------+ 0
 | BOOT v0 header (1632 B)  |
-+--------------------------+ page boundary
+| zero padding to 2048 B   |
++--------------------------+ page
 | kernel area:             |
 |   BootShim               |
 |   UEFI firmware FD       |
 |   reference DTB          |
-+--------------------------+
+| zero padding to a page   |
++--------------------------+ page + align(kernel_size)
 | B2LXNU03 payload trailer |
 +--------------------------+
 ```
 
-`tools/beyond2lte/package_boot.py` writes the container and verifies it. The
-kernel area is produced by the UEFI build; this repository does not duplicate
-the Mu-Silicium platform port.
+`tools/beyond2lte/package_boot.py` writes the container and verifies it: the
+header occupies the first 2048-byte page, the kernel area starts on the next
+page, and the trailer starts at `page_size + align(kernel_size)`. The kernel
+area is produced by the UEFI build; this repository does not duplicate the
+Mu-Silicium platform port.
 
 ## B2LXNU03 payload
 
@@ -66,6 +70,30 @@ beyond2lte loader targets XNU 12377, whose `boot_args` is 1152 bytes with a
 
 `boot/beyond2lte/boot_args_8796.h` pins every offset and is compiled with
 `-Werror` in CI.
+
+## Loader implementation
+
+| Path | Role |
+| --- | --- |
+| `boot/beyond2lte/loader/b2l_boot_core.c` | host-tested parser, Mach-O checks, `boot_args` |
+| `boot/beyond2lte/loader/test_boot_core.c` | synthetic kernel/payload/arena test |
+| `boot/beyond2lte/uefi/XnuLoader/` | EFI application, BOOT reader, handoff trampoline |
+| `boot/beyond2lte/uefi/B2LXnuPkg.dsc` | EDK2 platform description |
+| `tools/beyond2lte/build_loader.sh` | stage the package into a Mu-Silicium workspace |
+
+`make loader` compiles the core on the host. Building `XnuLoader.efi` needs a
+prepared EDK2 workspace:
+
+```sh
+WORKSPACE=~/Mu-Silicium CLANG_BIN=/path/to/llvm/bin \
+  tools/beyond2lte/build_loader.sh
+```
+
+The EFI application allocates the whole `0xFD800000` arena at
+`0x900000000` with `AllocateAddress`, verifies it is one `EfiLoaderData`
+descriptor, copies every kernel segment, places the ADT and `boot_args` after
+the kernel, and re-checks the map across `ExitBootServices` retries. It
+starts only the boot CPU; `SweetCPU` brings the other seven up with PSCI.
 
 ## Loader responsibilities
 

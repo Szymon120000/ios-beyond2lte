@@ -36,8 +36,16 @@ not continued; only verified hardware facts from them are carried over.
       `kernel.development.sweet`, 16,687,360 B, SHA-256
       `4a70545ac68653ba5e649d85796ccb1903302ee92aed28bc2a9ef560025d9aad`,
       thin arm64 `MH_EXECUTE` (`0xfeedfacf`, `CPU_TYPE_ARM64`, PIE).
-- [ ] No loader exists in this tree yet; `docs/BOOT-CHAIN.md` is the contract
-      the UEFI application must implement.
+- [x] Loader ported into this tree:
+      `boot/beyond2lte/loader/` (host-tested core) and
+      `boot/beyond2lte/uefi/` (EDK2 application, BOOT reader, handoff). The
+      core parses `B2LXNU03`, validates the thin arm64 Mach-O and fills the
+      736-byte `boot_args`; `make loader` passes.
+      `tools/beyond2lte/build_loader.sh` builds `XnuLoader.efi` against an
+      existing Mu-Silicium workspace.
+- [ ] `XnuLoader.efi` has not been built in this tree's CI; no EDK2 workspace
+      is vendored. The EFI source comes from the verified older port but is
+      adapted to XNU 8796.
 - [ ] No boot of this tree on the phone. Nothing here is device-verified.
 
 ## Local checks that passed
@@ -48,17 +56,14 @@ python3 tools/beyond2lte/mkadt.py --check
 python3 tools/beyond2lte/mkpayload.py --self-test
 python3 tools/beyond2lte/package_boot.py --self-test
 cc -std=c11 -Wall -Wextra -Werror -I. boot/beyond2lte/test_boot_args.c -o /tmp/b2l-abi
+make loader   # B2L loader core self-test OK: 736-byte boot_args
 ```
 
 ## Next actions (in order)
 
-1. Implement the UEFI loader against `docs/BOOT-CHAIN.md`:
-   - parse the Android BOOT v0 header and the `B2LXNU03` trailer;
-   - validate the thin arm64 Mach-O and every segment;
-   - own the `0x900000000`/`0xFD800000` arena as `EfiLoaderData`;
-   - fill the 736-byte `boot_args`;
-   - `ExitBootServices`, cache maintenance, branch with `x0` = physical
-     `boot_args`.
+1. Build `XnuLoader.efi` with
+   `WORKSPACE=~/Mu-Silicium tools/beyond2lte/build_loader.sh` and verify the
+   output is an AArch64 PE/COFF application. Record its SHA-256 here.
 2. Build the firmware blob (BootShim + UEFI FD + reference DTB) and package a
    BOOT image with `tools/beyond2lte/package_boot.py`.
 3. First device run: UEFI markers, early framebuffer, first timer tick.

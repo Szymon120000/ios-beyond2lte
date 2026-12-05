@@ -52,7 +52,13 @@ def build(kernel_path, trailer_path=None, cmdline=b"", name=b"beyond2lte",
         MAGIC, len(kernel), kernel_addr, 0, 0, 0, 0, tags_addr, page_size,
         0, 0, name, cmdline, digest, extra)
     assert len(header) == HEADER_SIZE
-    blob = header + kernel + trailer
+    # Standard BOOT v0 placement: the header occupies one page, the kernel
+    # starts on the next page, and the trailer starts at page +
+    # align(kernel_size).  The UEFI loader relies on exactly this rule.
+    blob = header + b"\0" * (page_size - HEADER_SIZE) + kernel
+    blob += b"\0" * ((-len(blob)) % page_size)
+    assert len(blob) == page_size + _align(len(kernel), page_size)
+    blob += trailer
     return blob + b"\0" * ((-len(blob)) % page_size)
 
 
@@ -71,13 +77,19 @@ def parse(image):
         raise ValueError("only BOOT v0 is supported")
     if ramdisk_size or second_size:
         raise ValueError("beyond2lte images carry no ramdisk or second stage")
-    if kernel_size == 0 or HEADER_SIZE + kernel_size > len(image):
+    if kernel_size == 0 or page_size + kernel_size > len(image):
         raise ValueError("kernel size does not fit the image")
+    trailer = page_size + _align(kernel_size, page_size)
+    if trailer > len(image):
+        raise ValueError("kernel padding runs past the image")
+    if trailer != len(image) and image[trailer:trailer + 8] != b"B2LXNU03":
+        raise ValueError("trailer is not a B2LXNU03 payload")
     return {
         "kernel_size": kernel_size,
         "kernel_addr": kernel_addr,
         "tags_addr": tags_addr,
         "page_size": page_size,
+        "trailer_offset": trailer,
         "name": name.rstrip(b"\0").decode(errors="replace"),
         "cmdline": cmdline.rstrip(b"\0").decode(errors="replace"),
     }
@@ -95,6 +107,9 @@ def self_test():
         assert info["kernel_size"] == 8000
         assert info["name"] == "beyond2lte"
         assert info["cmdline"] == "debug=0x8"
+        assert info["trailer_offset"] == PAGE + 8192
+        assert blob[PAGE:PAGE + 8000] == b"firmware" * 1000
+        assert blob[info["trailer_offset"]:info["trailer_offset"] + 8] == b"B2LXNU03"
         assert len(blob) % PAGE == 0
         open(image, "wb").write(blob)
         assert parse(open(image, "rb").read())["kernel_size"] == 8000
