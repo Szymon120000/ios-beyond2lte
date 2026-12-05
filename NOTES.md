@@ -31,11 +31,18 @@ not continued; only verified hardware facts from them are carried over.
       personalities, and the `ufsroot0` guard).
 - [x] Contract job green: run `47543474157` (2026-12-05). Both board patches
       applied after the 81 upstream patches; ADT/payload/BOOT checks passed.
-- [x] Kernel job green on `macos-15-intel`: run `47543474157`, artifact
-      `beyond2lte-kernel` (73,707,988 B). The linked kernel is
+- [x] Kernel job green on `macos-15-intel`: runs `47543474157` and
+      `47545888602`, artifact `beyond2lte-kernel`. The linked kernel is
       `kernel.development.sweet`, 16,687,360 B, SHA-256
       `4a70545ac68653ba5e649d85796ccb1903302ee92aed28bc2a9ef560025d9aad`,
       thin arm64 `MH_EXECUTE` (`0xfeedfacf`, `CPU_TYPE_ARM64`, PIE).
+      Both runs produced the same kernel hash.
+- [x] Contract job green on run `47545888602` with the loader-core step
+      ("Build and run the loader core").
+- [ ] Run `47545651383` failed during the KDK/download phase (exit 6) and its
+      artifact upload timed out; the identical code passed next run. The
+      workflow now retries the KDK download and prints the build log on
+      failure, but that retry step has not yet itself been exercised.
 - [x] Loader ported into this tree:
       `boot/beyond2lte/loader/` (host-tested core) and
       `boot/beyond2lte/uefi/` (EDK2 application, BOOT reader, handoff). The
